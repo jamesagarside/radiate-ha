@@ -9,8 +9,7 @@ as away. Every 15 minutes it reports each known state again (a heartbeat), so th
 can treat presence that stops arriving as unknown. Each report also carries what the
 person's trackers say (`tracker_evidence`): when they last reported, their kind and the
 phone's battery. The server counts a `not_home` whose trackers have gone quiet as home,
-so a phone with a flat battery can't hold the house cold. A server that doesn't know
-these fields ignores them.
+so a phone with a flat battery can't hold the house cold.
 
 At setup and with each heartbeat it also tells the server which `person` entities exist,
 so the setup wizard can offer them, and reloads the entry when the server's people or
@@ -134,7 +133,7 @@ async def _report_persons(hass: HomeAssistant, client) -> None:
     try:
         await client.report_ha_persons(ha_persons(hass))
     except RadiateError as err:
-        # A server from before the setup wizard could link people does not have the route.
+        # Only the setup wizard uses the list: a failed report mustn't stop presence.
         _LOGGER.debug("Radiate: could not report person entities: %s", err)
 
 
@@ -299,6 +298,5 @@ class PersonAway(RadiateEntity, BinarySensorEntity):
             # Not reported for the server's stale limit: treated as unknown, not away.
             "presence_stale": presence.get("stale"),
             # Why the server counts a not home as home (fail warm), in words, or None.
-            # An older server doesn't send it.
             "presence_why": presence.get("why"),
         }

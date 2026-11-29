@@ -11,7 +11,7 @@ The integration is a thin client of the server's API and contains no control log
 You need:
 
 - Home Assistant 2026.11 or later, with [HACS](https://hacs.xyz/).
-- A running Radiate server, either the Radiate App in Home Assistant or a standalone server. See [deployment](https://github.com/jamesagarside/radiate/blob/main/docs/deployment.md) in the Radiate repository.
+- A running Radiate server, 1.0 or later, either the Radiate App in Home Assistant or a standalone server. See [deployment](https://github.com/jamesagarside/radiate/blob/main/docs/deployment.md) in the Radiate repository.
 
 HACS doesn't install the Radiate server. It only installs this integration.
 
@@ -27,7 +27,7 @@ To update, update Radiate in HACS and restart Home Assistant.
 
 ## Entities
 
-The integration polls the server every 30 seconds. If an older server doesn't report a value, the integration leaves that entity out.
+The integration polls the server every 30 seconds. The oil and heat sensors only appear once the server has a nozzle rating for the boiler.
 
 For each room Radiate controls:
 
@@ -68,7 +68,7 @@ To let Home Assistant presence drive away, link each Radiate person to a `person
 
 A link in the integration's options takes priority. Leave a person empty there to use the link from Radiate's setup. The integration checks Radiate's people every 15 minutes and reloads when they or their links change.
 
-The integration reports each linked person's state to the server when it changes, and again every 15 minutes so the server knows Home Assistant is still reporting. `home` counts as home and any other state, such as `not_home` or a zone name, counts as not home. `unknown` and `unavailable` aren't reported, so they never make anyone away. The server decides when not home counts as away, after its presence delay. Each report also says when the person's device trackers last reported, what kind they are (GPS, router or Bluetooth) and the phone's battery, where Home Assistant knows. A phone with a flat battery keeps its person at not home, so the server uses this to count a not home whose trackers have gone quiet as home, and to wait longer before a router or Bluetooth tracker counts as away. Servers that don't know these fields ignore them. If you remove a person's link, the integration tells the server to forget that person's presence.
+The integration reports each linked person's state to the server when it changes, and again every 15 minutes so the server knows Home Assistant is still reporting. `home` counts as home and any other state, such as `not_home` or a zone name, counts as not home. `unknown` and `unavailable` aren't reported, so they never make anyone away. The server decides when not home counts as away, after its presence delay. Each report also says when the person's device trackers last reported, what kind they are (GPS, router or Bluetooth) and the phone's battery, where Home Assistant knows. A phone with a flat battery keeps its person at not home, so the server uses this to count a not home whose trackers have gone quiet as home, and to wait longer before a router or Bluetooth tracker counts as away. If you remove a person's link, the integration tells the server to forget that person's presence.
 
 ## Outdoor temperature
 

@@ -116,18 +116,13 @@ async def test_heartbeat_every_15_minutes_with_last_reported(
     assert sent[1]["measured_at"] != sent[0]["measured_at"]
 
 
-def test_measured_at_is_last_reported_and_last_updated_only_without_it():
+def test_measured_at_is_last_reported():
     from custom_components.radiate.outdoor import measured_at
 
     state = State(GARDEN, "3.0")
     reported = state.last_updated + timedelta(minutes=20)
     state = State(GARDEN, "3.0", last_updated=state.last_updated, last_reported=reported)
     assert measured_at(state) == reported != state.last_updated
-
-    class OlderState:  # Home Assistant before 2024.3 had no last_reported
-        last_updated = state.last_updated
-
-    assert measured_at(OlderState()) == state.last_updated
 
 
 async def test_cleared_option_forgets_a_reading_an_entity_posted(
@@ -156,7 +151,7 @@ async def test_a_reading_from_elsewhere_is_left_alone(
     assert outdoor_posts(aioclient_mock) == []
 
 
-async def test_an_older_server_without_the_route_does_not_break_setup(
+async def test_a_failed_outdoor_report_does_not_break_setup(
     hass: HomeAssistant, aioclient_mock, house, state, caplog
 ):
     mock_server(aioclient_mock, house, state)
@@ -164,7 +159,7 @@ async def test_an_older_server_without_the_route_does_not_break_setup(
     aioclient_mock.get(f"{URL}/api/v1/house", json=house)
     aioclient_mock.get(f"{URL}/api/v1/state", json=state)
     aioclient_mock.post(f"{URL}/api/v1/ha/persons", json={"ok": True})
-    aioclient_mock.post(f"{URL}/api/v1/outdoor", status=404, text="not found")
+    aioclient_mock.post(f"{URL}/api/v1/outdoor", status=500, text="server error")
     garden(hass, "3.0")
     entry = await setup_with(hass, house, {CONF_OUTDOOR: GARDEN})
     assert entry.state.value == "loaded"

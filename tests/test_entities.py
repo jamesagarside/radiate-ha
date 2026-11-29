@@ -33,19 +33,6 @@ HOUSE_SENSORS = {
 }
 
 
-def _old_server(state: dict) -> dict:
-    """The state shape before accounting, overrides, valve checks, alert codes and settings."""
-    old = copy.deepcopy(state)
-    for key in ("accounting", "alert_details", "settings"):
-        old.pop(key)
-    for key in ("short_cycle", "min_off_s", "pooled_demand_min"):
-        old["boiler"].pop(key)
-    for room in old["rooms"]:
-        for key in ("override", "fire_switch", "valve"):
-            room.pop(key, None)
-    return old
-
-
 async def _refresh(hass: HomeAssistant, entry) -> None:
     await entry.runtime_data.coordinator.async_refresh()
     await hass.async_block_till_done()
@@ -343,49 +330,22 @@ def test_services_are_declared_and_translated():
     assert list(demand) == DEMAND_MODES
 
 
-async def test_older_server_without_new_keys(hass: HomeAssistant, aioclient_mock, house, state):
-    mock_server(aioclient_mock, house, _old_server(state))
-    entry = await setup_integration(hass, house)
-    for entity_id in HOUSE_SENSORS:
-        if entity_id != "sensor.radiate_alerts":
-            assert hass.states.get(entity_id) is None, entity_id
-    assert hass.states.get("binary_sensor.bedroom_1_stuck_valve") is None
-    # Alerts fall back to messages without codes.
-    alerts = hass.states.get("sensor.radiate_alerts")
-    assert alerts.state == "0"
-    attrs = hass.states.get("climate.bedroom_1").attributes
-    assert attrs["override_setpoint"] is None
-    # Without `fire_switch` the switch shows the last value set from Home Assistant.
-    switch = hass.states.get("switch.lounge_fire_lit")
-    assert switch.state == STATE_OFF and switch.attributes["assumed_state"] is True
-    await hass.services.async_call(
-        "switch", "turn_on", {"entity_id": "switch.lounge_fire_lit"}, blocking=True
-    )
-    assert hass.states.get("switch.lounge_fire_lit").state == STATE_ON
-
-    old = _old_server(state)
-    old["alerts"] = ["No TRVs reachable"]
-    mock_server(aioclient_mock, house, old)
-    await _refresh(hass, entry)
-    assert hass.states.get("sensor.radiate_alerts").attributes["alerts"] == [
-        {"code": None, "message": "No TRVs reachable", "room_id": None}
-    ]
-
-
-async def test_keys_that_disappear_make_entities_unavailable(
+async def test_values_that_disappear_make_entities_unavailable(
     hass: HomeAssistant, aioclient_mock, house, state
 ):
     mock_server(aioclient_mock, house, state)
     entry = await setup_integration(hass, house)
-    assert hass.states.get("sensor.radiate_burner_hours_today").state != STATE_UNAVAILABLE
+    assert hass.states.get("sensor.radiate_oil_used_today").state != STATE_UNAVAILABLE
+    assert hass.states.get("binary_sensor.bedroom_1_stuck_valve").state != STATE_UNAVAILABLE
 
-    mock_server(aioclient_mock, house, _old_server(state))
+    without = copy.deepcopy(state)
+    without["accounting"]["today"]["litres"] = None
+    for room in without["rooms"]:
+        room.pop("valve", None)
+    mock_server(aioclient_mock, house, without)
     await _refresh(hass, entry)
-    for entity_id in HOUSE_SENSORS:
-        if entity_id != "sensor.radiate_alerts":
-            assert hass.states.get(entity_id).state == STATE_UNAVAILABLE, entity_id
+    assert hass.states.get("sensor.radiate_oil_used_today").state == STATE_UNAVAILABLE
     assert hass.states.get("binary_sensor.bedroom_1_stuck_valve").state == STATE_UNAVAILABLE
-    assert hass.states.get("sensor.radiate_alerts").state == "0"
 
 
 def test_away_sensor_reads_home_or_away():

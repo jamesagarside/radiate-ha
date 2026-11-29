@@ -32,12 +32,10 @@ async def async_setup_entry(
         for room in coordinator.house["rooms"]
         if room.get("heat_source") == "episodic"
     ]
-    # Servers before the stuck-valve check do not report `valve`.
-    first = coordinator.data["rooms_by_id"]
     entities += [
         RoomValveUntrusted(coordinator, room)
         for room in coordinator.house["rooms"]
-        if room["controllable"] and "valve" in first.get(room["id"], {})
+        if room["controllable"]
     ]
     async_add_entities(entities)
     async_add_entities(away_entities(coordinator))

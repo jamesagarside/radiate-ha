@@ -132,17 +132,17 @@ async def test_person_entities_are_reported_at_setup_and_with_the_heartbeat(
     assert {"entity_id": "person.jo", "name": "jo"} in persons and len(persons) == 3
 
 
-async def test_a_server_without_the_route_still_gets_presence(
+async def test_a_failed_persons_report_still_sends_presence(
     hass: HomeAssistant, aioclient_mock, house_people, people_state
 ):
     mock(aioclient_mock, house_people, people_state)
-    # Replace the route's answer with the 404 of a server from before it existed.
+    # Replace the route's answer with a server error.
     aioclient_mock._mocks = [m for m in aioclient_mock._mocks if "ha/persons" not in str(m.url)]
-    aioclient_mock.post(f"{URL}/api/v1/ha/persons", status=404, text="not found")
+    aioclient_mock.post(f"{URL}/api/v1/ha/persons", status=500, text="server error")
     hass.states.async_set("person.home_worker", "home")
     entry = await setup_with(hass, house_people)
     assert entry.state is ConfigEntryState.LOADED
-    assert sent(aioclient_mock, "ha/persons")  # tried, and the 404 was ignored
+    assert sent(aioclient_mock, "ha/persons")  # tried, and the error was ignored
     assert sent(aioclient_mock, "/presence")[0][0] == "people/home_worker/presence"
 
 

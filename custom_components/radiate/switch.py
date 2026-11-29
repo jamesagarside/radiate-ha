@@ -28,34 +28,22 @@ async def async_setup_entry(
 
 
 class RoomFireSwitch(RadiateEntity, SwitchEntity):
-    """Posts `rooms/{id}/fire`.
-
-    Shows the server's manual flag (`fire_switch`). Servers that do not report it get
-    the last value set from here.
-    """
+    """Posts `rooms/{id}/fire`, and shows the server's manual flag (`fire_switch`)."""
 
     _attr_translation_key = "fire_switch"
 
     def __init__(self, coordinator, room: dict) -> None:
         super().__init__(coordinator, "fire_switch", room)
-        self._last_set = False
-
-    @property
-    def assumed_state(self) -> bool:
-        return "fire_switch" not in self.room
 
     @property
     def is_on(self) -> bool:
-        if "fire_switch" in self.room:
-            return bool(self.room["fire_switch"])
-        return self._last_set
+        return bool(self.room.get("fire_switch"))
 
     async def _set(self, lit: bool) -> None:
         try:
             await self.coordinator.client.set_fire(self._room_id, lit)
         except RadiateError as err:
             raise HomeAssistantError(f"Radiate: {err}") from err
-        self._last_set = lit
         await self.coordinator.async_request_refresh()
 
     async def async_turn_on(self, **kwargs: Any) -> None:

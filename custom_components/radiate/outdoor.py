@@ -4,7 +4,7 @@ The entity is picked in the options flow (none by default): a `weather` entity, 
 `temperature` attribute is read, or a `sensor` with device class temperature, whose
 state is read. Either is converted to °C. The integration posts it to
 `POST /api/v1/outdoor` when it changes and every 15 minutes (the heartbeat), with
-`measured_at` from the entity's `last_reported` (falling back to `last_updated`), so
+`measured_at` from the entity's `last_reported`, so
 the server can tell a reading that stopped updating from a fresh one. `unknown`,
 `unavailable` and non-numeric values are not sent.
 
@@ -69,7 +69,7 @@ def outdoor_temperature(state: State | None) -> float | None:
 
 def measured_at(state: State) -> datetime:
     """When the entity last reported, whether or not its value changed."""
-    return getattr(state, "last_reported", None) or state.last_updated
+    return state.last_reported
 
 
 def _posted_by_an_entity(reading: dict | None) -> bool:
@@ -104,7 +104,7 @@ async def async_setup_outdoor(hass: HomeAssistant, entry) -> None:
         try:
             await data.client.report_outdoor(value, measured_at(state).isoformat(), entity_id)
         except RadiateError as err:
-            # A server from before outdoor readings does not have the route.
+            # Warn once: the heartbeat tries again in 15 minutes.
             if not warned:
                 _LOGGER.warning("Radiate: could not report the outdoor temperature: %s", err)
                 warned = True

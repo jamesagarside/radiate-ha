@@ -30,9 +30,9 @@ from .entity import RadiateEntity
 @dataclass(frozen=True, kw_only=True)
 class RadiateSensorDescription(SensorEntityDescription):
     value: Callable[[dict], Any]
-    # Whether the server reports this value. Checked against the first state to decide
-    # whether to create the entity (older servers lack newer keys), then on every update
-    # for availability.
+    # Whether the server reports this value: litres and kWh need a nozzle rating. Checked
+    # against the first state to decide whether to create the entity, then on every
+    # update for availability.
     exists: Callable[[dict], bool] = lambda _: True
     attrs: Callable[[dict], dict[str, Any]] | None = None
 
@@ -41,24 +41,16 @@ def _accounting(state: dict, day: str) -> dict:
     return (state.get("accounting") or {}).get(day) or {}
 
 
-def _has_today(key: str) -> Callable[[dict], bool]:
-    return lambda s: key in _accounting(s, "today")
-
-
 def _has_today_value(key: str) -> Callable[[dict], bool]:
     """Litres and kWh are null until a nozzle rating is configured."""
     return lambda s: _accounting(s, "today").get(key) is not None
 
 
 def _alerts(state: dict) -> list[dict[str, Any]]:
-    details = state.get("alert_details")
-    if isinstance(details, list):
-        return [
-            {"code": a.get("code"), "message": a.get("message"), "room_id": a.get("room_id")}
-            for a in details
-        ]
-    # Servers before alert_details report messages only.
-    return [{"code": None, "message": m, "room_id": None} for m in state.get("alerts") or []]
+    return [
+        {"code": a.get("code"), "message": a.get("message"), "room_id": a.get("room_id")}
+        for a in state.get("alert_details") or []
+    ]
 
 
 def _short_cycle_attrs(state: dict) -> dict[str, Any]:
@@ -161,7 +153,6 @@ HOUSE_SENSORS = (
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=0,
-        exists=lambda s: "pooled_demand_min" in s["boiler"],
         value=lambda s: s["boiler"]["pooled_demand_min"],
     ),
     RadiateSensorDescription(
@@ -178,7 +169,6 @@ HOUSE_SENSORS = (
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.MINUTES,
         state_class=SensorStateClass.MEASUREMENT,
-        exists=lambda s: "short_cycle" in s["boiler"],
         value=lambda s: (s["boiler"]["short_cycle"] or {}).get("extra_off_min", 0),
         attrs=_short_cycle_attrs,
     ),
@@ -190,7 +180,6 @@ HOUSE_SENSORS = (
         native_unit_of_measurement=UnitOfTime.HOURS,
         state_class=SensorStateClass.TOTAL_INCREASING,
         suggested_display_precision=2,
-        exists=_has_today("burner_hours"),
         value=lambda s: _accounting(s, "today").get("burner_hours"),
         attrs=lambda s: {"basis": _accounting(s, "today").get("basis")},
     ),
@@ -198,7 +187,6 @@ HOUSE_SENSORS = (
         key="relay_starts_today",
         translation_key="relay_starts_today",
         state_class=SensorStateClass.TOTAL_INCREASING,
-        exists=_has_today("starts"),
         value=lambda s: _accounting(s, "today").get("starts"),
         attrs=lambda s: {
             "max_starts_in_hour": _accounting(s, "today").get("max_starts_in_hour"),
@@ -231,7 +219,6 @@ HOUSE_SENSORS = (
         translation_key="balance_score_yesterday",
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
-        exists=lambda s: "yesterday" in (s.get("accounting") or {}),
         value=lambda s: (_accounting(s, "yesterday").get("balance") or {}).get("score"),
         attrs=lambda s: {
             k: (_accounting(s, "yesterday").get("balance") or {}).get(k)
@@ -242,7 +229,6 @@ HOUSE_SENSORS = (
         key="alerts",
         translation_key="alerts",
         state_class=SensorStateClass.MEASUREMENT,
-        exists=lambda s: "alerts" in s,
         value=lambda s: len(_alerts(s)),
         attrs=lambda s: {"alerts": _alerts(s)},
     ),
