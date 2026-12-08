@@ -1,6 +1,9 @@
 {
   "domain": "radiate",
   "name": "Radiate",
+  "after_dependencies": [
+    "recorder"
+  ],
   "categories": [
     "climate.thermostats_heating"
   ],
