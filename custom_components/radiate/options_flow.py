@@ -1,5 +1,5 @@
 """Options: map each Radiate person to a Home Assistant `person` entity, and pick an
-outdoor temperature entity.
+outdoor temperature entity and an oil tank level entity.
 
 People come from the server's household (`GET /api/v1/house`), which can also link
 them in Radiate's setup wizard (`ha_person`). A mapping here wins over that link; a
@@ -7,12 +7,14 @@ person left empty here uses it. A mapped person's presence is reported to the se
 as it changes; see `presence.py`.
 
 The outdoor entity (none by default) is a `weather` entity or a temperature `sensor`.
-Its temperature is reported to the server; see `outdoor.py`. The form shows it even
-when the server has no people.
+Its temperature is reported to the server; see `outdoor.py`. The oil tank entity (none
+by default) is a volume sensor in litres or another volume unit; see `oil_tank.py`. The
+form shows both even when the server has no people.
 """
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 import voluptuous as vol
@@ -25,8 +27,8 @@ from homeassistant.helpers.selector import (
     EntitySelectorConfig,
 )
 
-from .api import RadiateAuthError, RadiateClient, RadiateConnectionError
-from .const import CONF_OUTDOOR, CONF_PEOPLE, CONF_TOKEN, CONF_URL
+from .api import RadiateAuthError, RadiateClient, RadiateConnectionError, RadiateError
+from .const import CONF_OIL_TANK, CONF_OUTDOOR, CONF_PEOPLE, CONF_TOKEN, CONF_URL
 
 OUTDOOR_SELECTOR = EntitySelector(
     EntitySelectorConfig(
@@ -36,6 +38,19 @@ OUTDOOR_SELECTOR = EntitySelector(
         ]
     )
 )
+
+OIL_TANK_SELECTOR = EntitySelector(
+    EntitySelectorConfig(
+        filter=[
+            EntityFilterSelectorConfig(
+                domain="sensor", device_class=SensorDeviceClass.VOLUME_STORAGE
+            ),
+            EntityFilterSelectorConfig(domain="sensor", device_class=SensorDeviceClass.VOLUME),
+        ]
+    )
+)
+
+_LOGGER = logging.getLogger(__name__)
 
 
 def _describe(person: dict) -> str:
@@ -49,6 +64,20 @@ class RadiateOptionsFlow(OptionsFlow):
     def __init__(self) -> None:
         self._people: list[dict] = []
 
+    def _client(self) -> RadiateClient:
+        entry = self.config_entry
+        return RadiateClient(
+            async_get_clientsession(self.hass), entry.data[CONF_URL], entry.data.get(CONF_TOKEN, "")
+        )
+
+    async def _forget_oil_tank(self) -> None:
+        """The tank entity was cleared: drop the server's readings so its level goes
+        unknown at once. What it learned (days, refills, burn rate) stays."""
+        try:
+            await self._client().report_oil_tank(None)
+        except RadiateError as err:
+            _LOGGER.debug("Radiate: could not forget the oil tank level: %s", err)
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         if user_input is not None:
             chosen = {p["id"]: user_input.get(p["id"]) for p in self._people}
@@ -56,15 +85,16 @@ class RadiateOptionsFlow(OptionsFlow):
                 **self.config_entry.options,
                 CONF_PEOPLE: {k: v for k, v in chosen.items() if v},
             }
-            options.pop(CONF_OUTDOOR, None)
-            if user_input.get(CONF_OUTDOOR):
-                options[CONF_OUTDOOR] = user_input[CONF_OUTDOOR]
+            for key in (CONF_OUTDOOR, CONF_OIL_TANK):
+                options.pop(key, None)
+                if user_input.get(key):
+                    options[key] = user_input[key]
+            if self.config_entry.options.get(CONF_OIL_TANK) and not options.get(CONF_OIL_TANK):
+                await self._forget_oil_tank()
             return self.async_create_entry(data=options)
 
+        client = self._client()
         entry = self.config_entry
-        client = RadiateClient(
-            async_get_clientsession(self.hass), entry.data[CONF_URL], entry.data.get(CONF_TOKEN, "")
-        )
         try:
             house = await client.house()
         except RadiateConnectionError, RadiateAuthError:
@@ -82,6 +112,11 @@ class RadiateOptionsFlow(OptionsFlow):
                 CONF_OUTDOOR, description={"suggested_value": entry.options.get(CONF_OUTDOOR)}
             )
         ] = OUTDOOR_SELECTOR
+        fields[
+            vol.Optional(
+                CONF_OIL_TANK, description={"suggested_value": entry.options.get(CONF_OIL_TANK)}
+            )
+        ] = OIL_TANK_SELECTOR
         names = ", ".join(_describe(p) for p in self._people) or "none yet"
         return self.async_show_form(
             step_id="init",

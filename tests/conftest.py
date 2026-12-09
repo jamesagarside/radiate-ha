@@ -2,7 +2,8 @@
 
 The fixtures come from `scripts/ha_fixtures.py` in the radiate repository: the
 `/api/v1/house` and `/api/v1/state` responses of the demo runtime after about two days,
-with a nozzle rating, an override on Bedroom 1 and the Lounge fire switch on, and
+with a nozzle rating, an override on Bedroom 1, the Lounge fire switch on and three oil
+tank readings, and
 `house_people.json`, `/api/v1/house` for the example household with one person linked.
 """
 
@@ -26,6 +27,7 @@ POST_PATHS = (
     "settings",
     "ha/persons",
     "outdoor",
+    "oil-tank",
 )
 
 

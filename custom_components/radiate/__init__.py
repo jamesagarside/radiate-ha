@@ -11,7 +11,7 @@ from dataclasses import dataclass
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
-from homeassistant.core import HomeAssistant, ServiceCall
+from homeassistant.core import HomeAssistant, ServiceCall, ServiceResponse, SupportsResponse
 from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady, HomeAssistantError
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
@@ -21,6 +21,9 @@ from .api import RadiateAuthError, RadiateClient, RadiateConnectionError, Radiat
 from .const import CONF_TOKEN, CONF_URL, DOMAIN
 from .coordinator import RadiateCoordinator
 from .entity import house_device
+from .oil_statistics import FACTOR_MAX, FACTOR_MIN
+from .oil_statistics import handle_service as recalculate_oil_statistics
+from .oil_tank import async_setup_oil_tank
 from .outdoor import async_setup_outdoor
 from .presence import async_register_away_services, async_setup_presence
 
@@ -68,6 +71,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RadiateConfigEntry) -> b
     async_register_away_services(hass, lambda: _entries(hass))
     await async_setup_presence(hass, entry)
     await async_setup_outdoor(hass, entry)
+    await async_setup_oil_tank(hass, entry)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     return True
 
@@ -116,6 +120,28 @@ def _register_services(hass: HomeAssistant) -> None:
                 raise HomeAssistantError(f"Radiate: {err}") from err
             await data.coordinator.async_request_refresh()
 
+    async def recalculate(call: ServiceCall) -> ServiceResponse:
+        clients = _clients(hass)
+        if not clients:
+            raise HomeAssistantError("Radiate: no server is set up")
+        return await recalculate_oil_statistics(hass, call, clients[0].coordinator.data)
+
+    hass.services.async_register(
+        DOMAIN,
+        "recalculate_oil_statistics",
+        recalculate,
+        schema=vol.Schema(
+            {
+                vol.Optional("entity_id"): cv.entity_ids,
+                vol.Optional("factor"): vol.All(
+                    vol.Coerce(float), vol.Range(min=FACTOR_MIN, max=FACTOR_MAX)
+                ),
+                vol.Optional("start"): cv.datetime,
+                vol.Optional("apply", default=False): cv.boolean,
+            }
+        ),
+        supports_response=SupportsResponse.OPTIONAL,
+    )
     hass.services.async_register(
         DOMAIN,
         "boost_store",

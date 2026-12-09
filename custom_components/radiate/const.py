@@ -10,6 +10,7 @@ SCAN_INTERVAL_S = 30
 FETCH_RETRY_DELAY_S = 2
 CONF_PEOPLE = "people"  # options: Radiate person id to person entity id
 CONF_OUTDOOR = "outdoor_entity"  # options: weather or temperature sensor entity, or absent
+CONF_OIL_TANK = "oil_tank_entity"  # options: tank level sensor entity (volume), or absent
 # Presence and the outdoor temperature are reported again this often, so the server
 # can tell a quiet Home Assistant from a person who is still out (its
 # presence_stale_after_min) and keep an outdoor reading that hasn't changed fresh.
