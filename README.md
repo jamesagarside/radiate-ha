@@ -88,7 +88,7 @@ The Outdoor temperature sensor (`sensor.radiate_outdoor_temperature`) shows the 
 
 ## Oil tank
 
-If Home Assistant has a sensor for the oil left in your tank, Radiate can use it. Go to **Settings** > **Devices & services** > **Radiate** > **Configure**, and pick it under **Oil tank level**. It's empty by default, so nothing is sent. The sensor needs a volume device class; any volume unit is converted to litres.
+If Home Assistant has a sensor for the oil left in your tank, Radiate 1.1 or later can use it. Go to **Settings** > **Devices & services** > **Radiate** > **Configure**, and pick it under **Oil tank level**. It's empty by default, so nothing is sent. The sensor needs a volume device class; any volume unit is converted to litres.
 
 The integration sends the level when it changes and again every 15 minutes, with the time the sensor last reported, so a sender that reports the same level again still counts as a fresh reading. Radiate only takes live readings: it never reads the sensor's history, so there is no tank history from before you picked it.
 
