@@ -1,4 +1,5 @@
-"""Room and boiler sensors, learned model parameters, daily accounting and alerts."""
+"""Room and boiler sensors, learned model parameters, daily accounting, the oil tank and
+alerts."""
 
 from __future__ import annotations
 
@@ -22,8 +23,10 @@ from homeassistant.const import (
 )
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
+from homeassistant.util import dt as dt_util
 
 from . import RadiateConfigEntry
+from .const import CONF_OIL_TANK
 from .entity import RadiateEntity
 
 
@@ -60,6 +63,41 @@ def _short_cycle_attrs(state: dict) -> dict[str, Any]:
     return {
         "ends_in_h": sc.get("ends_in_h"),
         "min_off_min": round(min_off_s / 60) if min_off_s is not None else None,
+    }
+
+
+def _tank(state: dict) -> dict:
+    return state.get("oil_tank") or {}
+
+
+def _has_tank(state: dict) -> bool:
+    """The server reports the oil tank (Radiate 1.1 and later)."""
+    return state.get("oil_tank") is not None
+
+
+def _refill_time(state: dict) -> Any:
+    at = (_tank(state).get("last_refill") or {}).get("at")
+    return dt_util.parse_datetime(at) if at else None
+
+
+def _refill_attrs(state: dict) -> dict[str, Any]:
+    last = _tank(state).get("last_refill") or {}
+    return {k: last.get(k) for k in ("added_litres", "before_litres", "after_litres")}
+
+
+def _burn_rate_attrs(state: dict) -> dict[str, Any]:
+    rate = _tank(state).get("burn_rate") or {}
+    return {
+        k: rate.get(k)
+        for k in (
+            "status",
+            "nozzle_lph",
+            "ratio",
+            "days",
+            "days_needed",
+            "drop_litres",
+            "drop_needed_litres",
+        )
     }
 
 
@@ -234,6 +272,66 @@ HOUSE_SENSORS = (
     ),
 )
 
+# The oil tank, from the level Home Assistant reports (oil_tank.py). The level is the
+# median of the last day's readings, not the latest one, which is an attribute.
+# Created when a tank entity is picked or the server already has tank readings.
+TANK_SENSORS = (
+    RadiateSensorDescription(
+        key="oil_left",
+        translation_key="oil_left",
+        device_class=SensorDeviceClass.VOLUME_STORAGE,
+        native_unit_of_measurement=UnitOfVolume.LITERS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        exists=_has_tank,
+        value=lambda s: _tank(s).get("level_litres"),
+        attrs=lambda s: {
+            k: _tank(s).get(k)
+            for k in (
+                "reading_litres",
+                "measured_at",
+                "stale",
+                "readings",
+                "noisy_readings",
+                "measured_since",
+                "source",
+            )
+        },
+    ),
+    RadiateSensorDescription(
+        key="oil_days_left",
+        translation_key="oil_days_left",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        exists=_has_tank,
+        value=lambda s: _tank(s).get("days_left"),
+        attrs=lambda s: {
+            k: _tank(s).get(k) for k in ("use_litres_per_day", "use_days", "use_rate")
+        },
+    ),
+    RadiateSensorDescription(
+        key="oil_burn_rate",
+        translation_key="oil_burn_rate",
+        native_unit_of_measurement="L/h",
+        state_class=SensorStateClass.MEASUREMENT,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_display_precision=2,
+        exists=_has_tank,
+        value=lambda s: (_tank(s).get("burn_rate") or {}).get("litres_per_hour"),
+        attrs=_burn_rate_attrs,
+    ),
+    RadiateSensorDescription(
+        key="oil_last_refill",
+        translation_key="oil_last_refill",
+        device_class=SensorDeviceClass.TIMESTAMP,
+        exists=_has_tank,
+        value=_refill_time,
+        attrs=_refill_attrs,
+    ),
+)
+
 
 async def async_setup_entry(
     hass: HomeAssistant,
@@ -244,6 +342,9 @@ async def async_setup_entry(
     entities: list[SensorEntity] = [
         RadiateHouseSensor(coordinator, d) for d in HOUSE_SENSORS if d.exists(coordinator.data)
     ]
+    tank = coordinator.data.get("oil_tank")
+    if tank is not None and (entry.options.get(CONF_OIL_TANK) or tank.get("measured_since")):
+        entities.extend(RadiateHouseSensor(coordinator, d) for d in TANK_SENSORS)
     for room in coordinator.house["rooms"]:
         for d in ROOM_SENSORS:
             if d.key != "temperature" and not room["controllable"]:

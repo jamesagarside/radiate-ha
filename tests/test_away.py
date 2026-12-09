@@ -148,7 +148,12 @@ async def test_options_flow_maps_people(
     entry = await setup_with(hass, household_house)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.FORM
-    assert set(result["data_schema"].schema) == {"early_riser", "home_worker", "outdoor_entity"}
+    assert set(result["data_schema"].schema) == {
+        "early_riser",
+        "home_worker",
+        "outdoor_entity",
+        "oil_tank_entity",
+    }
     assert "early_riser (Early riser)" in result["description_placeholders"]["people"]
     hass.states.async_set("person.alex", "home")
     result = await hass.config_entries.options.async_configure(
@@ -162,13 +167,13 @@ async def test_options_flow_maps_people(
     assert sent == [("people/early_riser/presence", "home")]
 
 
-async def test_options_flow_without_people_offers_the_outdoor_entity(
+async def test_options_flow_without_people_offers_the_outdoor_and_tank_entities(
     hass: HomeAssistant, radiate_api, house
 ):
     entry = await setup_integration(hass, house)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.FORM
-    assert set(result["data_schema"].schema) == {"outdoor_entity"}
+    assert set(result["data_schema"].schema) == {"outdoor_entity", "oil_tank_entity"}
     assert result["description_placeholders"]["people"] == "none yet"
 
 

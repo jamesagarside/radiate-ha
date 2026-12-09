@@ -47,7 +47,7 @@ async def test_accounting_sensors(hass: HomeAssistant, radiate_api, house, state
     assert hours.attributes["unit_of_measurement"] == "h"
     assert hours.attributes["device_class"] == SensorDeviceClass.DURATION
     assert hours.attributes["state_class"] == SensorStateClass.TOTAL_INCREASING
-    assert hours.attributes["basis"] == "relay"
+    assert hours.attributes["basis"] == today["basis"]
 
     starts = hass.states.get("sensor.radiate_starts_today")
     assert int(starts.state) == today["starts"]
@@ -117,7 +117,8 @@ async def test_alerts_sensor(hass: HomeAssistant, aioclient_mock, house, state):
     mock_server(aioclient_mock, house, state)
     entry = await setup_integration(hass, house)
     alerts = hass.states.get("sensor.radiate_alerts")
-    assert alerts.state == "0" and alerts.attributes["alerts"] == []
+    assert alerts.state == str(len(state["alert_details"]))
+    assert alerts.attributes["alerts"] == state["alert_details"]
 
     message = "Bedroom 1 radiator not warming: check the valve"
     state["alerts"] = [message]
@@ -319,6 +320,7 @@ def test_services_are_declared_and_translated():
         "clear_override",
         "set_away",
         "clear_away",
+        "recalculate_oil_statistics",
     }
     assert set(services) == set(strings["services"])
     for name, service in services.items():

@@ -10,7 +10,47 @@
   "today": null,
   "people": []
  },
- "outdoor": 2.2,
+ "quiet": {
+  "window": null,
+  "active": false,
+  "until": null
+ },
+ "outdoor": 5.6,
+ "outdoor_reading": {
+  "setting": "zigbee",
+  "source": "simulated",
+  "age_s": null,
+  "stale": false,
+  "stale_after_min": 180,
+  "home_assistant": null
+ },
+ "oil_tank": {
+  "source": "sensor.oil_tank_litres",
+  "level_litres": 1034,
+  "reading_litres": 1032,
+  "measured_at": "2026-12-08T23:00+00:00",
+  "age_s": 1800,
+  "stale": false,
+  "readings": 3,
+  "noisy_readings": 1,
+  "measured_since": "2026-12-08T22:00+00:00",
+  "use_litres_per_day": 3.95,
+  "use_days": 1,
+  "use_rate": "nozzle",
+  "days_left": 261.8,
+  "burn_rate": {
+   "status": "learning",
+   "litres_per_hour": null,
+   "nozzle_lph": 0.6,
+   "ratio": null,
+   "days": 1,
+   "days_needed": 21,
+   "drop_litres": 0,
+   "drop_needed_litres": 110
+  },
+  "refills": [],
+  "last_refill": null
+ },
  "boiler": {
   "state": "firing",
   "relay": true,
@@ -19,15 +59,18 @@
   "starts_last_hour": 0,
   "adopted": false,
   "watchdog_handover": false,
-  "predicted_burn_min": 150,
-  "pooled_demand_min": 248.4,
-  "supply": 0.601,
+  "predicted_burn_min": 87,
+  "pooled_demand_min": 111.8,
+  "supply": 0.662,
   "min_off_s": 600,
-  "short_cycle": null
+  "short_cycle": null,
+  "burner": true,
+  "relay_read": true
  },
  "store": {
   "relay": true,
-  "boost": false
+  "boost": false,
+  "burner": false
  },
  "rooms": [
   {
@@ -35,7 +78,7 @@
    "name": "Bedroom 1",
    "role": "normal",
    "heat_source": null,
-   "temperature": 17.5,
+   "temperature": 19.4,
    "humidity": null,
    "setpoint": 21.5,
    "next_setpoint": 16.0,
@@ -46,22 +89,48 @@
     "expires_in_min": 89
    },
    "fire_switch": false,
+   "fire_switch_expires_in_min": null,
    "target": 21.5,
    "opening": 100,
    "calling": true,
    "topup": false,
    "extend": false,
    "preheating": false,
+   "use": null,
+   "quiet": {
+    "window": null,
+    "active": false,
+    "until": null
+   },
+   "solo": true,
    "fire": false,
    "learning": "setpoint_change",
    "model": {
-    "a": 2.821,
-    "b": 0.042,
-    "d": 0.005,
+    "a": 3.059,
+    "b": 0.0397,
+    "d": -0.022,
     "confidence": 0.97,
-    "samples": 2604,
-    "arrival_lag_min": 22.0,
-    "lockshield": 100
+    "samples": 2581,
+    "arrival_lag_min": 21.0,
+    "lockshield": 100,
+    "loss_confidence": 0.95,
+    "lag_measured": 11,
+    "lockshield_learned": true,
+    "relearns": 0,
+    "heating_kph": {
+     "alone": 2.53,
+     "with_house": 1.51
+    },
+    "warm_up": null,
+    "learned": {
+     "learner": 2,
+     "code": "1.0.0",
+     "since": "2026-11-02",
+     "latest": "2026-11-04",
+     "updates": {
+      "live_burner": 2581
+     }
+    }
    },
    "reason": null,
    "reason_code": null,
@@ -78,29 +147,55 @@
    "name": "Bedroom 2",
    "role": "normal",
    "heat_source": null,
-   "temperature": 17.2,
+   "temperature": 19.0,
    "humidity": null,
    "setpoint": 20.0,
    "next_setpoint": 16.0,
    "next_in_min": 119,
    "override": null,
    "fire_switch": false,
+   "fire_switch_expires_in_min": null,
    "target": 20.0,
-   "opening": 100,
+   "opening": 52,
    "calling": true,
    "topup": false,
    "extend": false,
    "preheating": false,
+   "use": null,
+   "quiet": {
+    "window": null,
+    "active": false,
+    "until": null
+   },
+   "solo": false,
    "fire": false,
    "learning": null,
    "model": {
-    "a": 2.693,
-    "b": 0.0357,
-    "d": -0.034,
+    "a": 2.6,
+    "b": 0.0319,
+    "d": -0.012,
     "confidence": 0.97,
-    "samples": 2619,
-    "arrival_lag_min": 28.0,
-    "lockshield": 100
+    "samples": 2638,
+    "arrival_lag_min": 25.0,
+    "lockshield": 100,
+    "loss_confidence": 0.95,
+    "lag_measured": 10,
+    "lockshield_learned": true,
+    "relearns": 0,
+    "heating_kph": {
+     "alone": 2.15,
+     "with_house": 1.29
+    },
+    "warm_up": null,
+    "learned": {
+     "learner": 2,
+     "code": "1.0.0",
+     "since": "2026-11-02",
+     "latest": "2026-11-04",
+     "updates": {
+      "live_burner": 2638
+     }
+    }
    },
    "reason": null,
    "reason_code": null,
@@ -117,29 +212,55 @@
    "name": "Bedroom 3",
    "role": "normal",
    "heat_source": null,
-   "temperature": 18.2,
+   "temperature": 19.1,
    "humidity": null,
    "setpoint": 20.0,
    "next_setpoint": 16.0,
    "next_in_min": 119,
    "override": null,
    "fire_switch": false,
+   "fire_switch_expires_in_min": null,
    "target": 20.0,
-   "opening": 100,
+   "opening": 55,
    "calling": true,
    "topup": false,
    "extend": false,
    "preheating": false,
+   "use": null,
+   "quiet": {
+    "window": null,
+    "active": false,
+    "until": null
+   },
+   "solo": false,
    "fire": false,
    "learning": null,
    "model": {
-    "a": 1.737,
-    "b": 0.0286,
-    "d": 0.061,
+    "a": 1.654,
+    "b": 0.0238,
+    "d": 0.042,
     "confidence": 0.97,
-    "samples": 2681,
-    "arrival_lag_min": 34.0,
-    "lockshield": 100
+    "samples": 2685,
+    "arrival_lag_min": 32.0,
+    "lockshield": 100,
+    "loss_confidence": 0.95,
+    "lag_measured": 8,
+    "lockshield_learned": true,
+    "relearns": 0,
+    "heating_kph": {
+     "alone": 1.37,
+     "with_house": 0.82
+    },
+    "warm_up": null,
+    "learned": {
+     "learner": 2,
+     "code": "1.0.0",
+     "since": "2026-11-02",
+     "latest": "2026-11-04",
+     "updates": {
+      "live_burner": 2685
+     }
+    }
    },
    "reason": null,
    "reason_code": null,
@@ -156,29 +277,55 @@
    "name": "Bathroom",
    "role": "normal",
    "heat_source": null,
-   "temperature": 19.5,
+   "temperature": 20.3,
    "humidity": 55,
    "setpoint": 21.0,
    "next_setpoint": 16.0,
    "next_in_min": 119,
    "override": null,
    "fire_switch": false,
+   "fire_switch_expires_in_min": null,
    "target": 21.0,
-   "opening": 45,
+   "opening": 38,
    "calling": true,
    "topup": false,
    "extend": false,
    "preheating": false,
+   "use": null,
+   "quiet": {
+    "window": null,
+    "active": false,
+    "until": null
+   },
+   "solo": false,
    "fire": false,
    "learning": null,
    "model": {
-    "a": 2.686,
-    "b": 0.0268,
-    "d": -0.057,
+    "a": 2.826,
+    "b": 0.0288,
+    "d": -0.06,
     "confidence": 0.96,
-    "samples": 2454,
-    "arrival_lag_min": 27.0,
-    "lockshield": 100
+    "samples": 2325,
+    "arrival_lag_min": 25.0,
+    "lockshield": 100,
+    "loss_confidence": 0.95,
+    "lag_measured": 8,
+    "lockshield_learned": true,
+    "relearns": 0,
+    "heating_kph": {
+     "alone": 2.34,
+     "with_house": 1.4
+    },
+    "warm_up": null,
+    "learned": {
+     "learner": 2,
+     "code": "1.0.0",
+     "since": "2026-11-02",
+     "latest": "2026-11-04",
+     "updates": {
+      "live_burner": 2325
+     }
+    }
    },
    "reason": null,
    "reason_code": null,
@@ -195,29 +342,55 @@
    "name": "Dining room",
    "role": "normal",
    "heat_source": null,
-   "temperature": 19.6,
+   "temperature": 19.9,
    "humidity": null,
    "setpoint": 20.0,
    "next_setpoint": 16.0,
    "next_in_min": 119,
    "override": null,
    "fire_switch": false,
+   "fire_switch_expires_in_min": null,
    "target": 20.0,
-   "opening": 21,
-   "calling": true,
+   "opening": 100,
+   "calling": false,
    "topup": false,
    "extend": false,
    "preheating": false,
+   "use": null,
+   "quiet": {
+    "window": null,
+    "active": false,
+    "until": null
+   },
+   "solo": false,
    "fire": false,
    "learning": "unexplained_heat",
    "model": {
-    "a": 4.614,
-    "b": 0.0402,
-    "d": -0.075,
-    "confidence": 0.95,
-    "samples": 1942,
-    "arrival_lag_min": 11.0,
-    "lockshield": 100
+    "a": 4.75,
+    "b": 0.0343,
+    "d": -0.108,
+    "confidence": 0.91,
+    "samples": 1968,
+    "arrival_lag_min": 9.0,
+    "lockshield": 100,
+    "loss_confidence": 0.94,
+    "lag_measured": 5,
+    "lockshield_learned": true,
+    "relearns": 0,
+    "heating_kph": {
+     "alone": 3.93,
+     "with_house": 2.35
+    },
+    "warm_up": null,
+    "learned": {
+     "learner": 2,
+     "code": "1.0.0",
+     "since": "2026-11-02",
+     "latest": "2026-11-04",
+     "updates": {
+      "live_burner": 1968
+     }
+    }
    },
    "reason": null,
    "reason_code": null,
@@ -234,19 +407,27 @@
    "name": "Lounge",
    "role": "normal",
    "heat_source": "episodic",
-   "temperature": 11.7,
+   "temperature": 14.0,
    "humidity": null,
    "setpoint": 21.0,
    "next_setpoint": 16.0,
    "next_in_min": 119,
    "override": null,
    "fire_switch": true,
+   "fire_switch_expires_in_min": null,
    "target": 21.0,
    "opening": 0,
    "calling": false,
    "topup": false,
    "extend": false,
    "preheating": false,
+   "use": null,
+   "quiet": {
+    "window": null,
+    "active": false,
+    "until": null
+   },
+   "solo": false,
    "fire": true,
    "learning": "fire",
    "model": {
@@ -255,8 +436,30 @@
     "d": 0.0,
     "confidence": 0.0,
     "samples": 0,
-    "arrival_lag_min": 22.0,
-    "lockshield": 60
+    "arrival_lag_min": 28.0,
+    "lockshield": 60,
+    "loss_confidence": 0.0,
+    "lag_measured": 3,
+    "lockshield_learned": false,
+    "relearns": 0,
+    "heating_kph": {
+     "alone": 1.24,
+     "with_house": 0.74
+    },
+    "warm_up": {
+     "from_c": 14.0,
+     "to_c": 16.0,
+     "in_min": 119,
+     "min": 2070,
+     "quiet_until_min": null
+    },
+    "learned": {
+     "learner": 2,
+     "code": null,
+     "since": null,
+     "latest": null,
+     "updates": {}
+    }
    },
    "reason": "Lounge: learning paused (fire)",
    "reason_code": "learning.paused",
@@ -273,29 +476,55 @@
    "name": "Kitchen",
    "role": "normal",
    "heat_source": "continuous",
-   "temperature": 19.9,
+   "temperature": 20.7,
    "humidity": null,
    "setpoint": 20.0,
    "next_setpoint": 16.0,
    "next_in_min": 119,
    "override": null,
    "fire_switch": false,
+   "fire_switch_expires_in_min": null,
    "target": 20.0,
    "opening": 100,
    "calling": false,
    "topup": false,
    "extend": false,
    "preheating": false,
+   "use": null,
+   "quiet": {
+    "window": null,
+    "active": false,
+    "until": null
+   },
+   "solo": false,
    "fire": false,
    "learning": "setpoint_change",
    "model": {
-    "a": 1.525,
-    "b": 0.0521,
-    "d": 0.71,
-    "confidence": 0.85,
-    "samples": 2260,
-    "arrival_lag_min": 15.0,
-    "lockshield": 100
+    "a": 0.896,
+    "b": 0.0793,
+    "d": 1.099,
+    "confidence": 0.83,
+    "samples": 2360,
+    "arrival_lag_min": 8.0,
+    "lockshield": 100,
+    "loss_confidence": 0.89,
+    "lag_measured": 3,
+    "lockshield_learned": true,
+    "relearns": 0,
+    "heating_kph": {
+     "alone": 0.74,
+     "with_house": 0.44
+    },
+    "warm_up": null,
+    "learned": {
+     "learner": 2,
+     "code": "1.0.0",
+     "since": "2026-11-02",
+     "latest": "2026-11-04",
+     "updates": {
+      "live_burner": 2360
+     }
+    }
    },
    "reason": null,
    "reason_code": null,
@@ -312,29 +541,55 @@
    "name": "Toilet",
    "role": "internal_sensor_only",
    "heat_source": null,
-   "temperature": 18.6,
+   "temperature": 18.7,
    "humidity": null,
    "setpoint": 18.0,
    "next_setpoint": 16.0,
    "next_in_min": 119,
    "override": null,
    "fire_switch": false,
+   "fire_switch_expires_in_min": null,
    "target": 18.0,
    "opening": 100,
    "calling": false,
    "topup": false,
    "extend": false,
    "preheating": false,
+   "use": null,
+   "quiet": {
+    "window": null,
+    "active": false,
+    "until": null
+   },
+   "solo": false,
    "fire": false,
    "learning": "unexplained_heat",
    "model": {
-    "a": 11.979,
-    "b": 0.0503,
-    "d": 0.039,
-    "confidence": 0.5,
-    "samples": 1769,
-    "arrival_lag_min": 11.0,
-    "lockshield": 100
+    "a": 8.676,
+    "b": 0.0453,
+    "d": -0.025,
+    "confidence": 0.32,
+    "samples": 1919,
+    "arrival_lag_min": 9.0,
+    "lockshield": 100,
+    "loss_confidence": 0.5,
+    "lag_measured": 8,
+    "lockshield_learned": true,
+    "relearns": 0,
+    "heating_kph": {
+     "alone": 7.17,
+     "with_house": 4.3
+    },
+    "warm_up": null,
+    "learned": {
+     "learner": 2,
+     "code": "1.0.0",
+     "since": "2026-11-02",
+     "latest": "2026-11-04",
+     "updates": {
+      "live_burner": 1919
+     }
+    }
    },
    "reason": null,
    "reason_code": null,
@@ -351,21 +606,32 @@
    "name": "Stairs",
    "role": "passive",
    "heat_source": null,
-   "temperature": 17.1,
+   "temperature": 18.4,
    "humidity": null,
    "setpoint": 20.0,
    "next_setpoint": 16.0,
    "next_in_min": 119,
    "override": null,
-   "fire_switch": false
+   "fire_switch": false,
+   "fire_switch_expires_in_min": null
   }
  ],
  "accounting": {
   "today": {
-   "day": 2,
+   "day": 739924,
    "partial": false,
-   "basis": "relay",
-   "burner_hours": 2.97,
+   "basis": "firing",
+   "burner_hours": 1.85,
+   "relay_hours": 2.97,
+   "litres_relay": 1.78,
+   "burner": {
+    "metered": true,
+    "heating_hours": 1.85,
+    "heating_starts": 9,
+    "store_hours": 0.18,
+    "store_starts": 1,
+    "store_litres": 0.11
+   },
    "starts": 1,
    "max_starts_in_hour": 1,
    "burns": {
@@ -382,8 +648,8 @@
      "over_120": 0
     }
    },
-   "litres": 1.78,
-   "kwh": 15.7,
+   "litres": 1.11,
+   "kwh": 9.8,
    "balance": {
     "starts_measured": 0,
     "arrival_spread_min": null,
@@ -391,46 +657,61 @@
    },
    "comfort_minutes_below": {
     "bathroom": 2.0,
-    "bedroom_1": 31.0,
-    "bedroom_2": 46.0,
+    "bedroom_1": 2.0,
+    "bedroom_2": 2.0,
     "bedroom_3": 2.0,
-    "toilet": 47.0
+    "toilet": 65.0
    }
   },
   "yesterday": {
-   "day": 1,
+   "day": 739923,
    "partial": false,
-   "basis": "relay",
-   "burner_hours": 12.12,
-   "starts": 4,
+   "basis": "firing",
+   "burner_hours": 5.82,
+   "relay_hours": 10.23,
+   "litres_relay": 6.14,
+   "burner": {
+    "metered": true,
+    "heating_hours": 5.82,
+    "heating_starts": 32,
+    "store_hours": 0.77,
+    "store_starts": 5,
+    "store_litres": 0.46
+   },
+   "starts": 5,
    "max_starts_in_hour": 1,
    "burns": {
-    "count": 4,
-    "mean_min": 181.8,
-    "min_min": 52.0,
-    "max_min": 298.0,
+    "count": 5,
+    "mean_min": 122.8,
+    "min_min": 14.0,
+    "max_min": 297.0,
     "histogram": {
      "under_10": 0,
-     "10_to_20": 0,
+     "10_to_20": 1,
      "20_to_30": 0,
-     "30_to_60": 1,
-     "60_to_120": 1,
+     "30_to_60": 0,
+     "60_to_120": 2,
      "over_120": 2
     }
    },
-   "litres": 7.27,
-   "kwh": 64.0,
+   "litres": 3.49,
+   "kwh": 30.7,
    "balance": {
     "starts_measured": 4,
-    "arrival_spread_min": 52.0,
-    "score": 56.7
+    "arrival_spread_min": 6.5,
+    "score": 94.6
    },
    "comfort_minutes_below": {
-    "bathroom": 88.0,
-    "bedroom_1": 139.0,
-    "bedroom_2": 160.0,
-    "bedroom_3": 155.0,
-    "toilet": 145.0
+    "bathroom": 33.0,
+    "bedroom_1": 70.0,
+    "bedroom_2": 70.0,
+    "bedroom_3": 52.0
+   },
+   "savings": {
+    "rooms": {},
+    "outdoor_share": 1.0,
+    "baseline_share": 0.0,
+    "outdoor_mean_c": 6.61
    }
   }
  },
@@ -441,27 +722,31 @@
     -165720.0
    ],
    [
-    -147420.0,
-    -127380.0
+    -145800.0,
+    -128280.0
    ],
    [
-    -125400.0,
-    -115620.0
+    -124920.0,
+    -115920.0
    ],
    [
     -97200.0,
-    -79320.0
+    -79380.0
    ],
    [
     -59400.0,
-    -43500.0
+    -51360.0
    ],
    [
-    -40440.0,
-    -37320.0
+    -50640.0,
+    -49800.0
    ],
    [
-    -35640.0,
+    -44280.0,
+    -39180.0
+   ],
+   [
+    -33960.0,
     -28920.0
    ],
    [
@@ -493,15 +778,35 @@
   ],
   "window_s": 86400
  },
- "alerts": [],
- "alert_details": [],
+ "alerts": [
+  "Bedroom 3: TRV battery low",
+  "Bathroom: room sensor signal weak",
+  "plug_garage: router not reachable"
+ ],
+ "alert_details": [
+  {
+   "code": "device.low_battery",
+   "message": "Bedroom 3: TRV battery low",
+   "room_id": "bedroom_3"
+  },
+  {
+   "code": "device.weak_signal",
+   "message": "Bathroom: room sensor signal weak",
+   "room_id": "bathroom"
+  },
+  {
+   "code": "device.offline",
+   "message": "plug_garage: router not reachable",
+   "room_id": null
+  }
+ ],
  "telemetry": {
   "burner": true,
-  "burner_starts": 77,
-  "burner_hours": 15.97,
-  "boiler_water_c": 73.9,
-  "store_c": 63.2,
-  "stairs_c": 17.1,
+  "burner_starts": 70,
+  "burner_hours": 14.87,
+  "boiler_water_c": 74.8,
+  "store_c": 63.6,
+  "stairs_c": 18.5,
   "simulated": true
  },
  "settings": {
@@ -515,5 +820,6 @@
   "eco_limit_k": 1.5,
   "learning_memory_days": 730.0,
   "learn_on_trv_fallback": false
- }
+ },
+ "learning_notes": []
 }

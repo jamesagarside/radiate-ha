@@ -1,6 +1,6 @@
 {
  "id": "9b8f2f2e-0000-4000-8000-000000000001",
- "version": "0.1.0.dev0",
+ "version": "1.0.0",
  "driver": "demo",
  "rooms": [
   {
@@ -96,7 +96,9 @@
    "presence_delay_min": 60,
    "presence_stale_after_min": 60,
    "return_warmup_min": 180,
-   "everyone_away": "frost"
+   "everyone_away": "frost",
+   "presence_evidence_max_age_min": 240,
+   "presence_weak_source_delay_min": 240
   },
   "temperatures": {
    "in_use": 19.0,
@@ -194,6 +196,7 @@
     "night_temperature": 14.0,
     "unused_temperature": 14.0,
     "preheat_min": 30,
+    "adjust": [],
     "inherited": [
      "temperature",
      "night_temperature",
@@ -219,6 +222,7 @@
     "night_temperature": 14.0,
     "unused_temperature": 14.0,
     "preheat_min": 30,
+    "adjust": [],
     "inherited": [
      "temperature",
      "night_temperature",
@@ -242,6 +246,7 @@
     "night_temperature": 14.0,
     "unused_temperature": 14.0,
     "preheat_min": 30,
+    "adjust": [],
     "inherited": [
      "temperature",
      "night_temperature",
@@ -265,6 +270,7 @@
     "night_temperature": 14.0,
     "unused_temperature": 14.0,
     "preheat_min": 30,
+    "adjust": [],
     "inherited": [
      "temperature",
      "night_temperature",
@@ -288,6 +294,7 @@
     "night_temperature": 14.0,
     "unused_temperature": 14.0,
     "preheat_min": 30,
+    "adjust": [],
     "inherited": [
      "temperature",
      "night_temperature",
@@ -311,6 +318,7 @@
     "night_temperature": 14.0,
     "unused_temperature": 14.0,
     "preheat_min": 30,
+    "adjust": [],
     "inherited": [
      "temperature",
      "night_temperature",
@@ -334,6 +342,7 @@
     "night_temperature": 14.0,
     "unused_temperature": 14.0,
     "preheat_min": 30,
+    "adjust": [],
     "inherited": [
      "temperature",
      "night_temperature",
@@ -357,6 +366,7 @@
     "night_temperature": 14.0,
     "unused_temperature": 14.0,
     "preheat_min": 30,
+    "adjust": [],
     "inherited": [
      "night_temperature",
      "unused_temperature",
@@ -396,6 +406,16 @@
     "unit": "min",
     "off": 0
    },
+   "away.presence_evidence_max_age_min": {
+    "min": 30,
+    "max": 1440,
+    "unit": "min"
+   },
+   "away.presence_weak_source_delay_min": {
+    "min": 0,
+    "max": 1440,
+    "unit": "min"
+   },
    "away.return_warmup_min": {
     "min": 0,
     "max": 360,
@@ -406,6 +426,11 @@
     "max": 35.0,
     "unit": "\u00b0C",
     "step": 0.5
+   },
+   "rooms.adjust": {
+    "min": 0,
+    "max": 10,
+    "unit": "adjustments"
    }
   },
   "options": {
@@ -437,6 +462,22 @@
     "office",
     "while_home",
     "all_day"
+   ],
+   "rooms.adjust.keep": [
+    "warm",
+    "cold"
+   ],
+   "rooms.adjust.days": [
+    "daily",
+    "weekdays",
+    "weekend",
+    "mon",
+    "tue",
+    "wed",
+    "thu",
+    "fri",
+    "sat",
+    "sun"
    ]
   },
   "damp_below_c": 12.0

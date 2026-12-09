@@ -30,13 +30,15 @@
   "options": {
     "step": {
       "init": {
-        "title": "People, presence and outdoor temperature",
+        "title": "People, presence, outdoor temperature and oil tank",
         "description": "Pick the Home Assistant person for each Radiate person: {people}. You can also link people in the household setup in Radiate's web UI. A person picked here takes priority over that link. Leave a person empty to use the link from Radiate, or to set their away by hand if they have none. Radiate counts a person as away once they have been out for its presence delay.",
         "data": {
-          "outdoor_entity": "Outdoor temperature"
+          "outdoor_entity": "Outdoor temperature",
+          "oil_tank_entity": "Oil tank level"
         },
         "data_description": {
-          "outdoor_entity": "A weather entity or a temperature sensor outside, sent to Radiate as the outdoor temperature. Radiate uses it when its house file sets house.outdoor_source to home_assistant or both. Leave it empty to send nothing."
+          "outdoor_entity": "A weather entity or a temperature sensor outside, sent to Radiate as the outdoor temperature. Radiate uses it when its house file sets house.outdoor_source to home_assistant or both. Leave it empty to send nothing.",
+          "oil_tank_entity": "A sensor giving the oil left in the tank, in litres or another volume unit. Radiate shows the oil left and the days of oil left, spots refills and learns the burner's real burn rate from it. It never controls the heating from it. Leave it empty to send nothing."
         }
       }
     },
@@ -105,6 +107,10 @@
       "relay_starts_today": { "name": "Starts today" },
       "oil_today": { "name": "Oil used today" },
       "heat_today": { "name": "Heat delivered today" },
+      "oil_left": { "name": "Oil left" },
+      "oil_days_left": { "name": "Days of oil left" },
+      "oil_burn_rate": { "name": "Burn rate" },
+      "oil_last_refill": { "name": "Last oil refill" },
       "balance_score_yesterday": { "name": "Balance score, yesterday" },
       "alerts": { "name": "Alerts" }
     },
@@ -133,6 +139,28 @@
     }
   },
   "services": {
+    "recalculate_oil_statistics": {
+      "name": "Recalculate oil statistics",
+      "description": "Scale the recorded litres and cost by the burn rate Radiate learned from the tank level, divided by the nozzle rating, so history matches the corrected rate. Runs as a dry run unless Apply is on. With Apply, each entity's statistics are saved to config/radiate/backups first.",
+      "fields": {
+        "entity_id": {
+          "name": "Entities",
+          "description": "Litres and cost entities to recalculate. Defaults to Radiate's oil used today and the oil used and cost helpers. Only totals are changed."
+        },
+        "factor": {
+          "name": "Factor",
+          "description": "Multiply by this instead of the learned rate divided by the nozzle rating, between 0.2 and 5."
+        },
+        "start": {
+          "name": "Start",
+          "description": "Recalculate from this time on. Earlier hours stay as they are. Leave empty for all of history."
+        },
+        "apply": {
+          "name": "Apply",
+          "description": "Write the changes. Off: return the totals before and after and change nothing."
+        }
+      }
+    },
     "boost_store": {
       "name": "Boost hot water",
       "description": "Turn the hot-water store on for a while, outside its schedule.",

@@ -132,6 +132,21 @@ class RadiateClient:
             body["source"] = source
         await self._request("POST", "outdoor", body)
 
+    async def report_oil_tank(
+        self, litres: float | None, measured_at: str | None = None, source: str | None = None
+    ) -> None:
+        """An oil tank level in litres; `None` drops the server's readings.
+
+        `measured_at` is when it was measured (ISO 8601) and `source` the entity it came
+        from. The server ignores a reading it already has.
+        """
+        body: dict[str, Any] = {"litres": litres}
+        if measured_at is not None:
+            body["measured_at"] = measured_at
+        if source is not None:
+            body["source"] = source
+        await self._request("POST", "oil-tank", body)
+
     async def report_ha_persons(self, persons: list[dict[str, str]]) -> None:
         """The `person` entities Home Assistant has, `[{"entity_id", "name"}]`.
 
