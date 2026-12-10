@@ -10,6 +10,7 @@ from unittest.mock import MagicMock
 
 import jwt
 import pytest
+from aiohttp import WSMsgType
 from homeassistant.components.frontend import DATA_PANELS
 from homeassistant.core import HomeAssistant
 from homeassistant.data_entry_flow import FlowResultType
@@ -178,13 +179,22 @@ async def test_a_connection_with_no_user_gets_no_ticket(hass: HomeAssistant, rad
     assert connection.send_error.call_args.args[1] == "unauthorized"
 
 
+# aiohttp re-arms the server's websocket heartbeat when the client's close reply
+# arrives after Home Assistant has closed an unauthenticated socket, so a timer is left
+# behind. That is aiohttp's, not the integration's.
+@pytest.mark.parametrize("expected_lingering_timers", [True])
 async def test_an_unauthenticated_connection_cannot_ask(
-    hass: HomeAssistant, radiate_api, house, hass_ws_client
+    hass: HomeAssistant, radiate_api, house, hass_client_no_auth
 ):
-    await setup_panel(hass, house)
-    with pytest.raises(AssertionError):
-        # The client fixture asserts the server answered auth_ok.
-        await hass_ws_client(hass, "not-a-token")
+    entry = await setup_panel(hass, house)
+    client = await hass_client_no_auth()
+    async with client.ws_connect("/api/websocket") as ws:
+        assert (await ws.receive_json())["type"] == "auth_required"
+        await ws.send_json({"type": "radiate/ticket", "id": 1, "entry_id": entry.entry_id})
+        reply = await ws.receive_json()
+        assert reply["type"] == "auth_invalid"
+        assert "ticket" not in reply
+        assert (await ws.receive()).type is WSMsgType.CLOSE
 
 
 @pytest.mark.parametrize(
