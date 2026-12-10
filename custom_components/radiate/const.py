@@ -15,3 +15,8 @@ CONF_OIL_TANK = "oil_tank_entity"  # options: tank level sensor entity (volume),
 # can tell a quiet Home Assistant from a person who is still out (its
 # presence_stale_after_min) and keep an outdoor reading that hasn't changed fresh.
 PRESENCE_HEARTBEAT_MIN = 15
+# options: show Radiate's web UI as a sidebar panel that signs the Home Assistant user
+# in to Radiate with a ticket (ADR-0009 in the radiate repo), at Radiate's public
+# address, its auth.public_url. That address is also the ticket's audience.
+CONF_PANEL = "panel"
+CONF_PUBLIC_URL = "public_url"
