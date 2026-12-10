@@ -11,7 +11,12 @@
     "@jamesagarside"
   ],
   "config_flow": true,
-  "dependencies": [],
+  "dependencies": [
+    "frontend",
+    "http",
+    "panel_custom",
+    "websocket_api"
+  ],
   "documentation": "https://github.com/jamesagarside/radiate-ha",
   "integration_type": "hub",
   "iot_class": "local_polling",

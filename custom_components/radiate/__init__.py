@@ -16,6 +16,7 @@ from homeassistant.exceptions import ConfigEntryAuthFailed, ConfigEntryNotReady,
 from homeassistant.helpers import config_validation as cv
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.typing import ConfigType
 
 from .api import RadiateAuthError, RadiateClient, RadiateConnectionError, RadiateError
 from .const import CONF_TOKEN, CONF_URL, DOMAIN
@@ -25,7 +26,9 @@ from .oil_statistics import FACTOR_MAX, FACTOR_MIN
 from .oil_statistics import handle_service as recalculate_oil_statistics
 from .oil_tank import async_setup_oil_tank
 from .outdoor import async_setup_outdoor
+from .panel import async_setup_panel
 from .presence import async_register_away_services, async_setup_presence
+from .ticket import async_register_ticket_command
 
 PLATFORMS = [
     Platform.BINARY_SENSOR,
@@ -35,6 +38,8 @@ PLATFORMS = [
     Platform.SWITCH,
 ]
 
+CONFIG_SCHEMA = cv.config_entry_only_config_schema(DOMAIN)
+
 
 @dataclass
 class RadiateData:
@@ -43,6 +48,11 @@ class RadiateData:
 
 
 type RadiateConfigEntry = ConfigEntry[RadiateData]
+
+
+async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
+    async_register_ticket_command(hass)
+    return True
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: RadiateConfigEntry) -> bool:
@@ -72,6 +82,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RadiateConfigEntry) -> b
     await async_setup_presence(hass, entry)
     await async_setup_outdoor(hass, entry)
     await async_setup_oil_tank(hass, entry)
+    await async_setup_panel(hass, entry)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     return True
 
