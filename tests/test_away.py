@@ -153,6 +153,8 @@ async def test_options_flow_maps_people(
         "home_worker",
         "outdoor_entity",
         "oil_tank_entity",
+        "public_url",
+        "panel",
     }
     assert "early_riser (Early riser)" in result["description_placeholders"]["people"]
     hass.states.async_set("person.alex", "home")
@@ -173,7 +175,12 @@ async def test_options_flow_without_people_offers_the_outdoor_and_tank_entities(
     entry = await setup_integration(hass, house)
     result = await hass.config_entries.options.async_init(entry.entry_id)
     assert result["type"] is FlowResultType.FORM
-    assert set(result["data_schema"].schema) == {"outdoor_entity", "oil_tank_entity"}
+    assert set(result["data_schema"].schema) == {
+        "outdoor_entity",
+        "oil_tank_entity",
+        "public_url",
+        "panel",
+    }
     assert result["description_placeholders"]["people"] == "none yet"
 
 

@@ -110,6 +110,29 @@ Once the burn rate is learned, `radiate.recalculate_oil_statistics` can correct 
 
 By default it changes `sensor.radiate_oil_used_today`, `sensor.oil_used_this_month`, `sensor.oil_cost_today` and `sensor.oil_cost_this_month`, where they have statistics. Choose others with **Entities**. Only totals are changed. Cost is scaled by the same factor, which is right while the oil price hasn't changed. Set **Start** to leave earlier hours as they are, or **Factor** to use your own figure, 0.2 to 5.
 
+## Radiate panel
+
+The integration can add Radiate's web UI to Home Assistant's sidebar. With Home Assistant sign-in turned on in Radiate, everyone who opens the panel is signed in to Radiate as their Home Assistant user, with no Radiate password. Home Assistant admins become Radiate admins and everyone else household, unless Radiate's `auth.home_assistant` settings say otherwise. This needs a Radiate release with Home Assistant sign-in ([ADR-0009](https://github.com/jamesagarside/radiate/blob/main/docs/adr/0009-home-assistant-sign-in-ticket.md)).
+
+1. In Radiate's config, set `RADIATE_TOKEN`, `auth.public_url`, and `auth.home_assistant.url` to your Home Assistant address. See [configuration](https://github.com/jamesagarside/radiate/blob/main/docs/configuration.md#auth). Keep `auth.local` on and at least one local admin, so you can still sign in when Home Assistant is down.
+2. Set up this integration with the same access token.
+3. Go to **Settings** > **Devices & services** > **Radiate** > **Configure**. Enter **Radiate public address**, exactly as in `auth.public_url`, and turn on **Show Radiate in the sidebar**.
+
+```yaml
+auth:
+  enabled: true
+  public_url: https://radiate.example.org
+  local: true
+  home_assistant:
+    url: https://hass.example.org
+```
+
+How it works: when Radiate's login page opens inside the panel, it asks the panel for a sign-in ticket. The panel gets one from the integration over Home Assistant's websocket (`radiate/ticket`) and passes it to the page, which exchanges it for a Radiate session. A ticket names the Home Assistant user on that connection, whether they're an admin, and the Radiate it's for. It's valid for 60 seconds and works once. It's signed with a key derived from the access token, so Radiate can check it without ever calling Home Assistant. The integration never logs tickets or the token.
+
+Radiate and Home Assistant must be on the same site, such as `radiate.example.org` and `hass.example.org`, or Radiate's session cookie isn't sent inside the panel. If Home Assistant is served over HTTPS, Radiate must be too, or the browser blocks the frame. If no ticket arrives, Radiate's login page shows its usual sign-in methods after 5 seconds.
+
+Home Assistant's own websocket debug log (`homeassistant.components.websocket_api`, off by default) records every message it sends, tickets included. A ticket in that log is already used or expired within a minute, but leave that debug log off on a shared system.
+
 ## Services
 
 - `radiate.boost_store`: `minutes`, 0 to 180, default 60.
@@ -122,7 +145,7 @@ By default it changes `sensor.radiate_oil_used_today`, `sensor.oil_used_this_mon
 
 ## Development
 
-The tests use Home Assistant's `pytest-homeassistant` package. `requirements_test.txt` pins the release that matches the Home Assistant version under test. A test fails if Home Assistant reports Radiate for deprecated API usage.
+The tests use Home Assistant's `pytest-homeassistant` package. `requirements_test.txt` pins the release that matches the Home Assistant version under test. It also pins `home-assistant-frontend` to the version that Home Assistant release uses, because the panel depends on the `frontend` integration. A test fails if Home Assistant reports Radiate for deprecated API usage.
 
 ```sh
 uv venv --python 3.14

@@ -30,17 +30,25 @@
   "options": {
     "step": {
       "init": {
-        "title": "People, presence, outdoor temperature and oil tank",
+        "title": "People, presence, outdoor temperature, oil tank and panel",
         "description": "Pick the Home Assistant person for each Radiate person: {people}. You can also link people in the household setup in Radiate's web UI. A person picked here takes priority over that link. Leave a person empty to use the link from Radiate, or to set their away by hand if they have none. Radiate counts a person as away once they have been out for its presence delay.",
         "data": {
           "outdoor_entity": "Outdoor temperature",
-          "oil_tank_entity": "Oil tank level"
+          "oil_tank_entity": "Oil tank level",
+          "public_url": "Radiate public address",
+          "panel": "Show Radiate in the sidebar"
         },
         "data_description": {
           "outdoor_entity": "A weather entity or a temperature sensor outside, sent to Radiate as the outdoor temperature. Radiate uses it when its house file sets house.outdoor_source to home_assistant or both. Leave it empty to send nothing.",
-          "oil_tank_entity": "A sensor giving the oil left in the tank, in litres or another volume unit. Radiate shows the oil left and the days of oil left, spots refills and learns the burner's real burn rate from it. It never controls the heating from it. Leave it empty to send nothing."
+          "oil_tank_entity": "A sensor giving the oil left in the tank, in litres or another volume unit. Radiate shows the oil left and the days of oil left, spots refills and learns the burner's real burn rate from it. It never controls the heating from it. Leave it empty to send nothing.",
+          "public_url": "The address you open Radiate's web UI at, exactly as set in Radiate's auth.public_url. The panel shows Radiate at this address.",
+          "panel": "Adds a Radiate panel to the sidebar for everyone. With Home Assistant sign-in turned on in Radiate (auth.home_assistant), each person is signed in to Radiate as themselves with no Radiate password: Home Assistant admins as Radiate admins and everyone else as household, unless Radiate's settings say otherwise. Needs the access token."
         }
       }
+    },
+    "error": {
+      "invalid_public_url": "Enter a full http or https address, with no query or fragment.",
+      "public_url_needed": "Enter Radiate's public address to show the panel."
     },
     "abort": {
       "cannot_connect": "Could not reach the Radiate server. Check that it is running."
