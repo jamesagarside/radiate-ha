@@ -112,7 +112,7 @@ By default it changes `sensor.radiate_oil_used_today`, `sensor.oil_used_this_mon
 
 ## Radiate panel
 
-The integration can add Radiate's web UI to Home Assistant's sidebar. With Home Assistant sign-in turned on in Radiate, everyone who opens the panel is signed in to Radiate as their Home Assistant user, with no Radiate password. Home Assistant admins become Radiate admins and everyone else household, unless Radiate's `auth.home_assistant` settings say otherwise. This needs a Radiate release with Home Assistant sign-in ([ADR-0009](https://github.com/jamesagarside/radiate/blob/main/docs/adr/0009-home-assistant-sign-in-ticket.md)).
+The integration can add Radiate's web UI to Home Assistant's sidebar. With Home Assistant sign-in turned on in Radiate, everyone who opens the panel is signed in to Radiate as their Home Assistant user, with no Radiate password. Home Assistant admins become Radiate admins and everyone else household, unless Radiate's `auth.home_assistant` settings say otherwise. This needs Radiate 1.2 or later ([ADR-0009](https://github.com/jamesagarside/radiate/blob/main/docs/adr/0009-home-assistant-sign-in-ticket.md)).
 
 1. In Radiate's config, set `RADIATE_TOKEN`, `auth.public_url`, and `auth.home_assistant.url` to your Home Assistant address. See [configuration](https://github.com/jamesagarside/radiate/blob/main/docs/configuration.md#auth). Keep `auth.local` on and at least one local admin, so you can still sign in when Home Assistant is down.
 2. Set up this integration with the same access token.
