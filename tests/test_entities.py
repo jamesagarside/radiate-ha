@@ -48,25 +48,25 @@ async def test_accounting_sensors(hass: HomeAssistant, radiate_api, house, state
     assert float(hours.state) == today["burner_hours"]
     assert hours.attributes["unit_of_measurement"] == "h"
     assert hours.attributes["device_class"] == SensorDeviceClass.DURATION
-    assert hours.attributes["state_class"] == SensorStateClass.TOTAL_INCREASING
+    assert hours.attributes["state_class"] == SensorStateClass.TOTAL
     assert hours.attributes["basis"] == today["basis"]
 
     starts = hass.states.get("sensor.radiate_starts_today")
     assert int(starts.state) == today["starts"]
-    assert starts.attributes["state_class"] == SensorStateClass.TOTAL_INCREASING
+    assert starts.attributes["state_class"] == SensorStateClass.TOTAL
     assert starts.attributes["max_starts_in_hour"] == today["max_starts_in_hour"]
 
     oil = hass.states.get("sensor.radiate_oil_used_today")
     assert float(oil.state) == today["litres"]
     assert oil.attributes["unit_of_measurement"] == "L"
     assert oil.attributes["device_class"] == SensorDeviceClass.VOLUME
-    assert oil.attributes["state_class"] == SensorStateClass.TOTAL_INCREASING
+    assert oil.attributes["state_class"] == SensorStateClass.TOTAL
 
     heat = hass.states.get("sensor.radiate_heat_delivered_today")
     assert float(heat.state) == today["kwh"]
     assert heat.attributes["unit_of_measurement"] == "kWh"
     assert heat.attributes["device_class"] == SensorDeviceClass.ENERGY
-    assert heat.attributes["state_class"] == SensorStateClass.TOTAL_INCREASING
+    assert heat.attributes["state_class"] == SensorStateClass.TOTAL
 
     score = hass.states.get("sensor.radiate_balance_score_yesterday")
     assert float(score.state) == yesterday["balance"]["score"]
@@ -106,9 +106,6 @@ async def test_hot_water_and_total_oil(hass: HomeAssistant, aioclient_mock, hous
         sensor = hass.states.get(f"sensor.radiate_{entity}")
         assert float(sensor.state) == value, entity
         assert sensor.attributes["unit_of_measurement"] == unit
-        if entity == "oil_used_today":
-            assert sensor.attributes["state_class"] == SensorStateClass.TOTAL_INCREASING
-            continue
         assert sensor.attributes["state_class"] == SensorStateClass.TOTAL
         midnight = dt_util.start_of_local_day(date.fromordinal(today["day"]))
         assert sensor.attributes["last_reset"] == midnight.isoformat()
@@ -381,7 +378,6 @@ def test_services_are_declared_and_translated():
         "clear_override",
         "set_away",
         "clear_away",
-        "recalculate_oil_statistics",
     }
     assert set(services) == set(strings["services"])
     for name, service in services.items():
