@@ -117,11 +117,12 @@ class RadiateOptionsFlow(OptionsFlow):
             _LOGGER.debug("Radiate: could not forget the oil tank level: %s", err)
 
     async def _forget_oil_price(self) -> None:
-        """The price entity was cleared: the server goes back to its own price."""
+        """The price entity was cleared: the server goes back to its own price. If it can't be
+        told, it stops using the old one a day later."""
         try:
             await self._client().report_oil_price(None)
         except RadiateError as err:
-            _LOGGER.debug("Radiate: could not forget the oil price: %s", err)
+            _LOGGER.warning("Radiate: could not clear the oil price: %s", err)
 
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}

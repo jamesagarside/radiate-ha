@@ -57,6 +57,7 @@ def add_as_reported(
 
 class RadiateEntity(CoordinatorEntity[RadiateCoordinator]):
     _attr_has_entity_name = True
+    _appliance_id: str | None = None  # the oil appliance it is named after
 
     def __init__(self, coordinator: RadiateCoordinator, key: str, room: dict | None = None) -> None:
         super().__init__(coordinator)
@@ -73,6 +74,21 @@ class RadiateEntity(CoordinatorEntity[RadiateCoordinator]):
             )
         else:
             self._attr_device_info = house_device(coordinator)
+
+    @callback
+    def _handle_coordinator_update(self) -> None:
+        self._follow_name()
+        super()._handle_coordinator_update()
+
+    def _follow_name(self) -> None:
+        """Take an appliance's new name. Home Assistant keeps a name it has worked out, so
+        that one goes."""
+        if self._appliance_id is None:
+            return
+        name = appliance(self.coordinator.data, self._appliance_id).get("name")
+        if name and self._attr_translation_placeholders != {"appliance": name}:
+            self._attr_translation_placeholders = {"appliance": name}
+            self.__dict__.pop("name", None)
 
     @property
     def room(self) -> dict:

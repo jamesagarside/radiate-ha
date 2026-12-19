@@ -7,6 +7,7 @@ import pytest
 from homeassistant.const import STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant, State
 from homeassistant.data_entry_flow import FlowResultType
+from homeassistant.helpers import entity_registry as er
 from homeassistant.util import dt as dt_util
 from pytest_homeassistant.common import async_fire_time_changed
 
@@ -112,6 +113,20 @@ async def test_the_entities_take_the_appliances_name(
     assert hass.states.get(SWITCH) is None
 
 
+async def test_the_entities_follow_a_new_name(hass: HomeAssistant, radiate_api, house, state):
+    """Renamed in Radiate, with the same ID. The entity IDs stay."""
+    entry = await setup_integration(hass, house)
+    state = copy.deepcopy(state)
+    state["oil"]["appliances"][0]["name"] = "Workshop stove"
+    await update(hass, entry, state)
+    assert hass.states.get(SWITCH).name == "Radiate Workshop stove"
+    for entity_id in (*COOKER, *COSTS[:2]):
+        assert hass.states.get(entity_id).name.startswith("Radiate Workshop stove ")
+    er.async_get(hass).async_update_entity(SWITCH, name="My stove")
+    await update(hass, entry, state)
+    assert hass.states.get(SWITCH).name == "Radiate My stove"  # the owner's own name wins
+
+
 async def test_costs_appear_when_there_is_a_price(
     hass: HomeAssistant, aioclient_mock, house, state
 ):
@@ -201,14 +216,78 @@ async def test_the_price_is_sent_at_setup_on_change_and_on_the_heartbeat(
     await setup_with(hass, house, {CONF_OIL_PRICE: PRICE})
     sent = {"price_per_litre": 1.08, "currency": "GBP", "source": PRICE}
     assert price_posts(radiate_api) == [sent]
-    hass.states.async_set(PRICE, "unavailable")
-    await hass.async_block_till_done()
     hass.states.async_set(PRICE, "0.92")
     await hass.async_block_till_done()
     assert price_posts(radiate_api)[1:] == [{**sent, "price_per_litre": 0.92}]
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=15, seconds=1))
     await hass.async_block_till_done()
     assert [p["price_per_litre"] for p in price_posts(radiate_api)] == [1.08, 0.92, 0.92]
+
+
+@pytest.mark.parametrize("gone", ["unavailable", "unknown", "0", None])
+async def test_a_price_that_goes_is_cleared_once(hass: HomeAssistant, radiate_api, house, gone):
+    hass.states.async_set(PRICE, "1.08")
+    await setup_with(hass, house, {CONF_OIL_PRICE: PRICE})
+    if gone is None:
+        hass.states.async_remove(PRICE)
+    else:
+        hass.states.async_set(PRICE, gone)
+    await hass.async_block_till_done()
+    assert price_posts(radiate_api)[1:] == [{"price_per_litre": None}]
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=15, seconds=1))
+    await hass.async_block_till_done()
+    assert len(price_posts(radiate_api)) == 2
+    hass.states.async_set(PRICE, "1.10")
+    await hass.async_block_till_done()
+    assert price_posts(radiate_api)[-1]["price_per_litre"] == 1.1
+
+
+async def test_a_price_not_loaded_yet_at_the_start_is_not_cleared(
+    hass: HomeAssistant, radiate_api, house
+):
+    """Home Assistant starts in any order. If it still has no price 15 minutes later, it
+    has gone."""
+    await setup_with(hass, house, {CONF_OIL_PRICE: PRICE})
+    assert price_posts(radiate_api) == []
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=15, seconds=1))
+    await hass.async_block_till_done()
+    assert price_posts(radiate_api) == [{"price_per_litre": None}]
+
+
+def no_price_route(aioclient_mock) -> None:
+    aioclient_mock._mocks = [m for m in aioclient_mock._mocks if "oil-price" not in str(m._url)]
+    aioclient_mock.post("http://radiate.test:8099/api/v1/oil-price", status=500)
+
+
+async def test_a_failed_clear_is_a_warning_and_is_tried_again(
+    hass: HomeAssistant, radiate_api, house, caplog
+):
+    hass.states.async_set(PRICE, "1.08")
+    await setup_with(hass, house, {CONF_OIL_PRICE: PRICE})
+    no_price_route(radiate_api)
+    hass.states.async_set(PRICE, "unavailable")
+    await hass.async_block_till_done()
+    said = [r for r in caplog.records if "could not clear the oil price" in r.getMessage()]
+    assert [r.levelname for r in said] == ["WARNING"]
+    before = len(price_posts(radiate_api))
+    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=15, seconds=1))
+    await hass.async_block_till_done()
+    assert len(price_posts(radiate_api)) == before + 1
+    assert caplog.text.count("could not clear the oil price") == 1
+
+
+async def test_a_failed_clear_of_the_option_is_a_warning(
+    hass: HomeAssistant, radiate_api, house, caplog
+):
+    hass.states.async_set(PRICE, "1.08")
+    entry = await setup_with(hass, house, {CONF_OIL_PRICE: PRICE})
+    no_price_route(radiate_api)
+    result = await hass.config_entries.options.async_init(entry.entry_id)
+    await hass.config_entries.options.async_configure(result["flow_id"], {})
+    await hass.async_block_till_done()
+    assert CONF_OIL_PRICE not in entry.options
+    said = [r for r in caplog.records if "could not clear the oil price" in r.getMessage()]
+    assert [r.levelname for r in said] == ["WARNING"]
 
 
 async def test_no_price_entity_sends_nothing(hass: HomeAssistant, radiate_api, house):

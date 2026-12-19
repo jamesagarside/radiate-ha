@@ -3,10 +3,12 @@
 The entity is picked in the options flow (none by default): an `input_number`, `number` or
 `sensor` whose state is the price of one litre in Home Assistant's currency. It is posted to
 `POST /api/v1/oil-price` when it changes and every 15 minutes, so a server that has lost it
-gets it again. `unknown`, `unavailable`, zero and non-numeric values are not sent.
+gets it again. Without a report for a day the server counts the price as stale.
 
-The server prices the oil; nothing here does. Clearing the option sends `null`, which goes
-back to the price in Radiate's settings (options_flow.py).
+When the entity has no usable price (`unknown`, `unavailable`, zero, not a number, or the
+entity has gone), `null` is sent once, and the server goes back to the price in Radiate's
+settings. So does clearing the option (options_flow.py). The server prices the oil; nothing
+here does.
 """
 
 from __future__ import annotations
@@ -47,29 +49,35 @@ async def async_setup_oil_price(hass: HomeAssistant, entry) -> None:
     if not entity_id:
         return
 
-    warned = False
+    warned = cleared = False
 
     async def report(state: State | None) -> None:
-        nonlocal warned
+        nonlocal warned, cleared
         value = oil_price(state)
-        if value is None:
+        if value is None and cleared:
             return
         try:
-            await data.client.report_oil_price(value, hass.config.currency, entity_id)
+            if value is None:
+                await data.client.report_oil_price(None)
+            else:
+                await data.client.report_oil_price(value, hass.config.currency, entity_id)
         except RadiateError as err:
             # Warn once: the heartbeat tries again in 15 minutes.
             if not warned:
-                _LOGGER.warning("Radiate: could not report the oil price: %s", err)
+                what = "clear" if value is None else "report"
+                _LOGGER.warning("Radiate: could not %s the oil price: %s", what, err)
                 warned = True
             return
-        warned = False
+        warned, cleared = False, value is None
 
-    await report(hass.states.get(entity_id))
+    # As Home Assistant starts, the entity may not be there yet. The heartbeat clears the
+    # price if it still isn't.
+    if oil_price(state := hass.states.get(entity_id)) is not None:
+        await report(state)
 
     @ha_callback
     def changed(event: Event[EventStateChangedData]) -> None:
-        if oil_price(event.data["new_state"]) is not None:
-            entry.async_create_task(hass, report(event.data["new_state"]))
+        entry.async_create_task(hass, report(event.data["new_state"]))
 
     entry.async_on_unload(async_track_state_change_event(hass, [entity_id], changed))
 
