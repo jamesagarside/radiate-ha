@@ -107,9 +107,9 @@ These sensors appear once you pick an entity. Those marked 1.3 need Radiate 1.3 
 | Burn rate status (`sensor.radiate_burn_rate_status`), diagnostic | Waiting, learning, learned, or doesn't match the tank |
 | Last oil refill (`sensor.radiate_last_oil_refill`) | When Radiate last saw the level jump up, with the litres added |
 
-The Oil tank reading stale binary sensor (`binary_sensor.radiate_oil_tank_reading_stale`, problem class) turns on when Radiate has had no reading it could use for 6 hours, or the level has stopped changing, and is unknown until there is a level. Oil left keeps its last value meanwhile, and days of oil left count down.
+The Oil tank reading stale binary sensor (`binary_sensor.radiate_oil_tank_reading_stale`, problem class) turns on when Radiate has had no reading it could use for 6 hours, or the level has stopped changing, or Radiate can't work out the oil figures, and is unknown until there is a level. Oil left keeps its last value meanwhile, and days of oil left count down.
 
-If the tank falls faster than the boiler burns, Radiate raises an alert. If you know another appliance uses the tank, name it in Radiate under **Settings** > **Oil tank**. If not, check for a leak. Radiate also alerts you when oil use rises above its usual level, whether or not you've named an appliance, and when there has been no reading for a day or the level has stopped changing.
+If the tank falls faster than the boiler burns, Radiate raises an alert. If you know another appliance uses the tank, name it in Radiate under **Settings** > **Oil tank**. If not, check for a leak. Radiate also alerts you when oil use rises above its usual level, whether or not you've named an appliance, and when there has been no reading for a day or the level has stopped changing. If it can't work out the oil figures, it raises an alert with the last known level, and keeps that level and any other oil alerts until it can.
 
 Radiate never changes how the heating runs because of the tank level, and it counts litres from `boiler.nozzle_lph`, not the learned burn rate. If you agree with the learned rate, set `boiler.nozzle_lph` in Radiate to match. It can come out high if another appliance on the tank also uses more oil in cold weather, so check it against the boiler's service sheet first.
 
