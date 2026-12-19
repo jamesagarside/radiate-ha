@@ -36,7 +36,7 @@ async def test_a_calling_room_heats_while_the_boiler_fires(
         {"state": "idle", "relay": False},  # waiting for more rooms to share a burn
         {"state": "lead", "relay": False},  # valves opening before the burn
         {"state": "rest", "relay": False},  # minimum off time
-        {"state": "firing", "relay": False},  # told to fire, but the relay is off
+        {"state": "firing", "relay": True, "relay_read": False},  # no relay to be seen
     ],
 )
 async def test_a_calling_room_is_idle_until_heat_flows(

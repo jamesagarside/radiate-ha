@@ -39,10 +39,12 @@ def heat_delivered(state: dict[str, Any]) -> bool:
 
     Its thermostat cycles the burner inside a burn while hot water keeps flowing, so a burner
     that is off for a moment doesn't count against it. Store recovery does: the boiler heats
-    the hot-water store first. So does a burn Radiate has found no heat in.
+    the hot-water store first, though only a metered store shows it. So does a burn Radiate
+    has found no heat in. `boiler.relay` is Radiate's own command, so it proves nothing;
+    `relay_read` is False when no relay could be read (no Shelly, or out of reach).
     """
     boiler = state.get("boiler") or {}
-    if boiler.get("state") != "firing" or boiler.get("relay") is False:
+    if boiler.get("state") != "firing" or boiler.get("relay_read") is False:
         return False
     if (state.get("store") or {}).get("burner"):
         return False
