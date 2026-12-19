@@ -30,13 +30,13 @@
   "reserve_litres": 0.0,
   "level_litres": 1033,
   "reading_litres": 1032,
-  "measured_at": "2026-12-19T10:40+00:00",
+  "measured_at": "2026-12-19T11:36+00:00",
   "age_s": 1800,
   "stale": false,
   "stuck": false,
   "readings": 3,
   "noisy_readings": 1,
-  "measured_since": "2026-12-19T09:40+00:00",
+  "measured_since": "2026-12-19T10:36+00:00",
   "measured_use": {
    "status": "waiting",
    "litres_per_day": null,
@@ -838,8 +838,7 @@
  },
  "alerts": [
   "Bedroom 3: TRV battery low",
-  "Bathroom: room sensor signal weak",
-  "plug_garage: router not reachable"
+  "Bathroom: room sensor signal weak"
  ],
  "alert_details": [
   {
@@ -851,11 +850,6 @@
    "code": "device.weak_signal",
    "message": "Bathroom: room sensor signal weak",
    "room_id": "bathroom"
-  },
-  {
-   "code": "device.offline",
-   "message": "plug_garage: router not reachable",
-   "room_id": null
   }
  ],
  "telemetry": {
