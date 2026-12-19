@@ -3,12 +3,14 @@
 The entity is picked in the options flow (none by default): a `sensor` with device class
 volume storage or volume, such as a tank sender's litres. Its state is converted to
 litres and posted to `POST /api/v1/oil-tank` when it changes and every 15 minutes (the
-heartbeat), with `measured_at` from the entity's `last_reported`, so a sender that
-reports the same level again still counts as a new reading. `unknown`, `unavailable`
-and non-numeric values are not sent.
+heartbeat). A change is sent with the entity's `last_reported`. The heartbeat is sent as
+measured now: a template sensor's `last_reported` only moves when its value does, so an
+unchanged level would otherwise look like a sender that had stopped. A sender that stops
+must therefore become unavailable in Home Assistant (`expire_after` for MQTT). `unknown`,
+`unavailable` and non-numeric values are not sent.
 
-The server keeps the readings, takes their median as the level, spots refills and
-learns the burn rate; nothing here makes those decisions. Only live states are sent:
+The server keeps the readings, works out the level, spots refills and measures how fast
+the tank falls; nothing here makes those decisions. Only live states are sent:
 the entity's history is never read, so there is no tank history from before it was
 picked.
 """
@@ -57,6 +59,13 @@ def tank_litres(state: State | None) -> float | None:
     return round(value, 1)
 
 
+def has_oil_tank(entry, state: dict) -> bool:
+    """Whether to create the tank entities: the server reports a tank (Radiate 1.1 and
+    later) and an entity is picked, or it already has readings."""
+    tank = state.get("oil_tank")
+    return tank is not None and bool(entry.options.get(CONF_OIL_TANK) or tank.get("measured_since"))
+
+
 async def async_setup_oil_tank(hass: HomeAssistant, entry) -> None:
     """Report the chosen tank entity now, when it changes and on the heartbeat."""
     data = entry.runtime_data
@@ -67,13 +76,14 @@ async def async_setup_oil_tank(hass: HomeAssistant, entry) -> None:
 
     warned = False
 
-    async def report(state: State | None) -> None:
+    async def report(state: State | None, measured_at: datetime | None = None) -> None:
         nonlocal warned
         value = tank_litres(state)
         if value is None:
             return
         try:
-            await data.client.report_oil_tank(value, state.last_reported.isoformat(), entity_id)
+            at = measured_at or state.last_reported
+            await data.client.report_oil_tank(value, at.isoformat(), entity_id)
         except RadiateError as err:
             # Warn once: the heartbeat tries again in 15 minutes.
             if not warned:
@@ -92,8 +102,8 @@ async def async_setup_oil_tank(hass: HomeAssistant, entry) -> None:
 
     entry.async_on_unload(async_track_state_change_event(hass, [entity_id], changed))
 
-    async def heartbeat(_now: datetime) -> None:
-        await report(hass.states.get(entity_id))
+    async def heartbeat(now: datetime) -> None:
+        await report(hass.states.get(entity_id), now)
 
     entry.async_on_unload(
         async_track_time_interval(hass, heartbeat, timedelta(minutes=PRESENCE_HEARTBEAT_MIN))

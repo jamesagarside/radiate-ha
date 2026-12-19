@@ -23,7 +23,14 @@ SENSORS = (
     "sensor.radiate_days_of_oil_left",
     "sensor.radiate_burn_rate",
     "sensor.radiate_last_oil_refill",
+    "sensor.radiate_days_of_oil_left_low_estimate",
+    "sensor.radiate_days_of_oil_left_high_estimate",
+    "sensor.radiate_oil_used_per_day_measured",
+    "sensor.radiate_boiler_oil_per_day_estimate",
+    "sensor.radiate_other_oil_per_day_estimate",
+    "sensor.radiate_burn_rate_status",
 )
+STALE = "binary_sensor.radiate_oil_tank_reading_stale"
 
 
 def tank_posts(aioclient_mock) -> list[dict]:
@@ -78,11 +85,24 @@ async def test_reported_at_setup_on_change_and_on_the_heartbeat(
     assert [b["litres"] for b in tank_posts(radiate_api)] == [1034.0, 1056.0]
     tank(hass, "1056")
     await hass.async_block_till_done()
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=15, seconds=1))
+    reported = hass.states.get(TANK).last_reported
+    started = dt_util.utcnow()
+    assert started > reported
+    beat = started + timedelta(minutes=15, seconds=1)
+    async_fire_time_changed(hass, beat)
     await hass.async_block_till_done()
     sent = tank_posts(radiate_api)
     assert len(sent) == 4  # the change back from unavailable, then the heartbeat
-    assert sent[-1]["measured_at"] == hass.states.get(TANK).last_reported.isoformat()
+    assert sent[-2]["measured_at"] == reported.isoformat()
+    # The template sensor never reported again, but the heartbeat is measured now.
+    assert hass.states.get(TANK).last_reported == reported
+    assert sent[-1]["litres"] == 1056.0
+    assert started <= dt_util.parse_datetime(sent[-1]["measured_at"]) <= dt_util.utcnow()
+    # A sender that has stopped is unavailable, and the heartbeat says nothing.
+    tank(hass, "unavailable")
+    async_fire_time_changed(hass, beat + timedelta(minutes=15, seconds=1))
+    await hass.async_block_till_done()
+    assert len(tank_posts(radiate_api)) == 4
 
 
 async def test_options_flow_sets_and_clears_the_tank_entity(
@@ -132,6 +152,88 @@ async def test_tank_sensors(hass: HomeAssistant, radiate_api, house, state):
     assert refill.state == "unknown"
 
 
+async def test_measured_use_and_shares(hass: HomeAssistant, aioclient_mock, house, state):
+    state = copy.deepcopy(state)
+    t = state["oil_tank"]
+    t.update(days_left=139, days_left_low=94, days_left_high=262, use_rate="measured")
+    t["measured_use"].update(status="provisional", litres_per_day=7.0, low=3.7, high=10.3, days=10)
+    t["shares"].update(
+        boiler_litres_per_day=2.1,
+        other_litres_per_day=4.9,
+        other_low=1.6,
+        other_high=8.2,
+        boiler_ratio=0.3,
+        other_name="Range cooker",
+    )
+    t["mismatch"] = "faster"
+    mock_server(aioclient_mock, house, state)
+    await setup_integration(hass, house)
+    used = hass.states.get("sensor.radiate_oil_used_per_day_measured")
+    assert float(used.state) == 7.0 and used.attributes["unit_of_measurement"] == "L/day"
+    assert (used.attributes["low"], used.attributes["high"]) == (3.7, 10.3)
+    assert used.attributes["status"] == "provisional"
+    boiler = hass.states.get("sensor.radiate_boiler_oil_per_day_estimate")
+    assert float(boiler.state) == 2.1 and boiler.attributes["ratio"] == 0.3
+    other = hass.states.get("sensor.radiate_other_oil_per_day_estimate")
+    assert float(other.state) == 4.9
+    assert other.attributes["appliance"] == "Range cooker"
+    assert other.attributes["mismatch"] == "faster"
+    assert float(hass.states.get("sensor.radiate_days_of_oil_left_low_estimate").state) == 94
+    assert float(hass.states.get("sensor.radiate_days_of_oil_left_high_estimate").state) == 262
+
+
+@pytest.mark.parametrize(
+    ("status", "expected"),
+    [
+        ("waiting", "waiting"),
+        ("learned", "learned"),
+        ("mismatch", "mismatch"),
+        ("implausible", "mismatch"),
+        ("something new", "unknown"),
+    ],
+)
+async def test_burn_rate_status(
+    hass: HomeAssistant, aioclient_mock, house, state, status, expected
+):
+    state = copy.deepcopy(state)
+    state["oil_tank"]["burn_rate"]["status"] = status
+    mock_server(aioclient_mock, house, state)
+    await setup_integration(hass, house)
+    assert hass.states.get("sensor.radiate_burn_rate_status").state == expected
+
+
+@pytest.mark.parametrize("stale", [False, True])
+async def test_a_stale_reading_is_a_problem(
+    hass: HomeAssistant, aioclient_mock, house, state, stale
+):
+    state = copy.deepcopy(state)
+    state["oil_tank"]["stale"] = stale
+    mock_server(aioclient_mock, house, state)
+    await setup_integration(hass, house)
+    sensor = hass.states.get(STALE)
+    assert sensor.state == ("on" if stale else "off")
+    assert sensor.attributes["device_class"] == "problem"
+
+
+async def test_a_server_before_1_3_gets_the_sensors_it_supports(
+    hass: HomeAssistant, aioclient_mock, house, state
+):
+    state = copy.deepcopy(state)
+    for key in ("measured_use", "shares", "days_left_low", "days_left_high", "mismatch"):
+        del state["oil_tank"][key]
+    for day in ("today", "yesterday"):
+        for key in ("burner_hours_total", "litres_total", "kwh_total"):
+            (state["accounting"][day] or {}).pop(key, None)
+    mock_server(aioclient_mock, house, state)
+    await setup_integration(hass, house)
+    assert hass.states.get("sensor.radiate_days_of_oil_left") is not None
+    assert hass.states.get("sensor.radiate_burn_rate_status") is not None
+    assert hass.states.get("sensor.radiate_oil_used_per_day_measured") is None
+    assert hass.states.get("sensor.radiate_other_oil_per_day_estimate") is None
+    assert hass.states.get("sensor.radiate_days_of_oil_left_low_estimate") is None
+    assert hass.states.get("sensor.radiate_total_oil_used_today_estimate") is None
+
+
 async def test_a_learned_rate_and_a_refill(hass: HomeAssistant, aioclient_mock, house, state):
     state = copy.deepcopy(state)
     state["oil_tank"]["burn_rate"].update(status="learned", litres_per_hour=0.72, ratio=1.2)
@@ -157,7 +259,7 @@ async def test_no_tank_sensors_without_an_entity_or_readings(
     state["oil_tank"]["measured_since"] = None
     mock_server(aioclient_mock, house, state)
     await setup_integration(hass, house)
-    assert all(hass.states.get(e) is None for e in SENSORS)
+    assert all(hass.states.get(e) is None for e in (*SENSORS, STALE))
 
 
 async def test_no_tank_sensors_from_an_older_server(
@@ -168,4 +270,4 @@ async def test_no_tank_sensors_from_an_older_server(
     mock_server(aioclient_mock, house, state)
     tank(hass, "1034")
     await setup_with(hass, house, {CONF_OIL_TANK: TANK})
-    assert all(hass.states.get(e) is None for e in SENSORS)
+    assert all(hass.states.get(e) is None for e in (*SENSORS, STALE))

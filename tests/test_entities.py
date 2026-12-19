@@ -79,12 +79,46 @@ async def test_accounting_sensors(hass: HomeAssistant, radiate_api, house, state
 
 
 async def test_litres_only_with_a_nozzle_rating(hass: HomeAssistant, aioclient_mock, house, state):
-    state["accounting"]["today"]["litres"] = state["accounting"]["today"]["kwh"] = None
+    state["accounting"]["today"].update(litres=None, kwh=None, litres_total=None, kwh_total=None)
     mock_server(aioclient_mock, house, state)
     await setup_integration(hass, house)
     assert hass.states.get("sensor.radiate_burner_hours_today") is not None
     assert hass.states.get("sensor.radiate_oil_used_today") is None
+    assert hass.states.get("sensor.radiate_total_oil_used_today_estimate") is None
     assert hass.states.get("sensor.radiate_heat_delivered_today") is None
+
+
+async def test_hot_water_and_total_oil(hass: HomeAssistant, aioclient_mock, house, state):
+    today = state["accounting"]["today"]
+    today["burner"].update(metered=True, store_hours=0.4, store_starts=2, store_litres=0.8)
+    today.update(litres=13.0, litres_total=13.8, basis="firing")
+    mock_server(aioclient_mock, house, state)
+    await setup_integration(hass, house)
+    expected = {
+        "hot_water_burner_hours_today_measured": (0.4, "h"),
+        "hot_water_oil_used_today_estimate": (0.8, "L"),
+        "oil_used_today": (13.0, "L"),  # heating only
+        "total_oil_used_today_estimate": (13.8, "L"),
+    }
+    for entity, (value, unit) in expected.items():
+        sensor = hass.states.get(f"sensor.radiate_{entity}")
+        assert float(sensor.state) == value, entity
+        assert sensor.attributes["unit_of_measurement"] == unit
+        assert sensor.attributes["state_class"] == SensorStateClass.TOTAL_INCREASING
+
+
+async def test_no_hot_water_sensors_without_burner_metering(
+    hass: HomeAssistant, aioclient_mock, house, state
+):
+    for day in ("today", "yesterday"):
+        state["accounting"][day]["burner"].update(
+            metered=False, store_hours=None, store_starts=None, store_litres=None
+        )
+    mock_server(aioclient_mock, house, state)
+    await setup_integration(hass, house)
+    assert hass.states.get("sensor.radiate_hot_water_burner_hours_today_measured") is None
+    assert hass.states.get("sensor.radiate_hot_water_oil_used_today_estimate") is None
+    assert hass.states.get("sensor.radiate_total_oil_used_today_estimate") is not None
 
 
 async def test_no_yesterday_yet_is_unknown(hass: HomeAssistant, aioclient_mock, house, state):

@@ -26,21 +26,45 @@
  },
  "oil_tank": {
   "source": "sensor.oil_tank_litres",
-  "level_litres": 1034,
+  "capacity_litres": null,
+  "reserve_litres": 0.0,
+  "level_litres": 1033,
   "reading_litres": 1032,
-  "measured_at": "2026-12-08T23:00+00:00",
+  "measured_at": "2026-12-19T08:31+00:00",
   "age_s": 1800,
   "stale": false,
   "readings": 3,
   "noisy_readings": 1,
-  "measured_since": "2026-12-08T22:00+00:00",
+  "measured_since": "2026-12-19T07:31+00:00",
+  "measured_use": {
+   "status": "waiting",
+   "litres_per_day": null,
+   "low": null,
+   "high": null,
+   "days": 0,
+   "drop_litres": 0,
+   "resolution_litres": 22.0
+  },
   "use_litres_per_day": 3.95,
   "use_days": 1,
   "use_rate": "nozzle",
-  "days_left": 261.8,
+  "days_left": 261,
+  "days_left_low": null,
+  "days_left_high": null,
+  "shares": {
+   "boiler_litres_per_day": 3.95,
+   "other_litres_per_day": null,
+   "other_low": null,
+   "other_high": null,
+   "boiler_ratio": null,
+   "other_name": null
+  },
+  "mismatch": null,
   "burn_rate": {
    "status": "learning",
    "litres_per_hour": null,
+   "margin_lph": null,
+   "standing_litres_per_day": null,
    "nozzle_lph": 0.6,
    "ratio": null,
    "days": 1,
@@ -49,7 +73,9 @@
    "drop_needed_litres": 110
   },
   "refills": [],
-  "last_refill": null
+  "last_refill": null,
+  "drops": [],
+  "last_drop": null
  },
  "boiler": {
   "state": "firing",
@@ -124,7 +150,7 @@
     "warm_up": null,
     "learned": {
      "learner": 2,
-     "code": "1.0.0",
+     "code": "1.2.0",
      "since": "2026-11-02",
      "latest": "2026-11-04",
      "updates": {
@@ -189,7 +215,7 @@
     "warm_up": null,
     "learned": {
      "learner": 2,
-     "code": "1.0.0",
+     "code": "1.2.0",
      "since": "2026-11-02",
      "latest": "2026-11-04",
      "updates": {
@@ -254,7 +280,7 @@
     "warm_up": null,
     "learned": {
      "learner": 2,
-     "code": "1.0.0",
+     "code": "1.2.0",
      "since": "2026-11-02",
      "latest": "2026-11-04",
      "updates": {
@@ -319,7 +345,7 @@
     "warm_up": null,
     "learned": {
      "learner": 2,
-     "code": "1.0.0",
+     "code": "1.2.0",
      "since": "2026-11-02",
      "latest": "2026-11-04",
      "updates": {
@@ -384,7 +410,7 @@
     "warm_up": null,
     "learned": {
      "learner": 2,
-     "code": "1.0.0",
+     "code": "1.2.0",
      "since": "2026-11-02",
      "latest": "2026-11-04",
      "updates": {
@@ -518,7 +544,7 @@
     "warm_up": null,
     "learned": {
      "learner": 2,
-     "code": "1.0.0",
+     "code": "1.2.0",
      "since": "2026-11-02",
      "latest": "2026-11-04",
      "updates": {
@@ -583,7 +609,7 @@
     "warm_up": null,
     "learned": {
      "learner": 2,
-     "code": "1.0.0",
+     "code": "1.2.0",
      "since": "2026-11-02",
      "latest": "2026-11-04",
      "updates": {
@@ -650,6 +676,9 @@
    },
    "litres": 1.11,
    "kwh": 9.8,
+   "burner_hours_total": 2.03,
+   "litres_total": 1.22,
+   "kwh_total": 10.7,
    "balance": {
     "starts_measured": 0,
     "arrival_spread_min": null,
@@ -696,6 +725,9 @@
    },
    "litres": 3.49,
    "kwh": 30.7,
+   "burner_hours_total": 6.58,
+   "litres_total": 3.95,
+   "kwh_total": 34.8,
    "balance": {
     "starts_measured": 4,
     "arrival_spread_min": 6.5,

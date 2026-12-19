@@ -1,4 +1,5 @@
-"""Boiler firing, the hot-water store, detected fire and stuck valves."""
+"""Boiler firing, the hot-water store, a stale oil tank reading, detected fire and stuck
+valves."""
 
 from __future__ import annotations
 
@@ -11,6 +12,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import RadiateConfigEntry
 from .entity import RadiateEntity
+from .oil_tank import has_oil_tank
 from .presence import away_entities
 
 
@@ -27,6 +29,8 @@ async def async_setup_entry(
         for cls in (Store, StoreBoost)
         if isinstance(store, dict) and cls.FIELD in store
     ]
+    if has_oil_tank(entry, coordinator.data):
+        entities.append(OilTankStale(coordinator))
     entities += [
         RoomFire(coordinator, room)
         for room in coordinator.house["rooms"]
@@ -88,6 +92,30 @@ class StoreBoost(_StoreField):
 
     FIELD = "boost"
     _attr_translation_key = "store_boost"
+
+
+class OilTankStale(RadiateEntity, BinarySensorEntity):
+    """On when no fresh tank reading has reached Radiate for 6 hours. Radiate keeps the
+    last level meanwhile."""
+
+    _attr_translation_key = "oil_tank_stale"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, "oil_tank_stale")
+
+    @property
+    def available(self) -> bool:
+        return super().available and self.coordinator.data.get("oil_tank") is not None
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self.coordinator.data["oil_tank"].get("stale"))
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"measured_at": self.coordinator.data["oil_tank"].get("measured_at")}
 
 
 class RoomFire(RadiateEntity, BinarySensorEntity):
