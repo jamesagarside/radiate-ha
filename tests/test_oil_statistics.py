@@ -1,11 +1,10 @@
-"""Recalculating oil statistics with the learned burn rate (`oil_statistics.py`)."""
+"""Previewing oil statistics at the learned burn rate (`oil_statistics.py`)."""
 
 import copy
-import json
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import pytest
+import voluptuous as vol
 from homeassistant.components.recorder.models import StatisticMeanType
 from homeassistant.components.recorder.statistics import (
     async_import_statistics,
@@ -103,21 +102,26 @@ async def test_dry_run_changes_nothing(
     assert await sums(hass) == [1.0, 2.0, 4.0]
 
 
-async def test_apply_backs_up_then_rewrites(
-    recorder_mock, hass: HomeAssistant, aioclient_mock, house, state, tmp_path
+async def test_apply_is_refused_and_changes_nothing(
+    recorder_mock, hass: HomeAssistant, aioclient_mock, house, state
 ):
-    hass.config.config_dir = str(tmp_path)
     mock_server(aioclient_mock, house, learned(state))
     await setup_integration(hass, house)
     await seed(hass)
-    result = await call(hass, apply=True)
+    with pytest.raises(HomeAssistantError, match="another appliance may draw from the same tank"):
+        await call(hass, apply=True)
+    with pytest.raises(HomeAssistantError, match="keeps its own running sum"):
+        await call(hass, apply=True, factor=0.8)
     await async_wait_recording_done(hass)
-    assert await sums(hass) == [1.25, 2.5, 5.0]
-    backup = Path(result["entities"][OIL]["backup"])
-    assert backup.parent == tmp_path / "radiate" / "backups"
-    saved = json.loads(backup.read_text())
-    assert saved["statistic_id"] == OIL
-    assert [r["sum"] for r in saved["hourly"]] == [1.0, 2.0, 4.0]
+    assert await sums(hass) == [1.0, 2.0, 4.0]
+
+
+async def test_entities_have_to_be_named(hass: HomeAssistant, radiate_api, house):
+    await setup_integration(hass, house)
+    with pytest.raises(vol.Invalid, match="entity_id"):
+        await hass.services.async_call(
+            DOMAIN, "recalculate_oil_statistics", {}, blocking=True, return_response=True
+        )
 
 
 async def test_refused_until_the_rate_is_learned(

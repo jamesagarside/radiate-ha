@@ -5,6 +5,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import date, datetime
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -26,8 +27,11 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import RadiateConfigEntry
-from .const import CONF_OIL_TANK
 from .entity import RadiateEntity
+from .oil_tank import has_oil_tank
+
+LITRES_PER_DAY = "L/day"
+BURN_RATE_STATUS = ["waiting", "learning", "learned", "mismatch"]
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -38,6 +42,8 @@ class RadiateSensorDescription(SensorEntityDescription):
     # update for availability.
     exists: Callable[[dict], bool] = lambda _: True
     attrs: Callable[[dict], dict[str, Any]] | None = None
+    # A total that starts again at midnight, with the `last_reset` that says so.
+    daily: bool = False
 
 
 def _accounting(state: dict, day: str) -> dict:
@@ -47,6 +53,27 @@ def _accounting(state: dict, day: str) -> dict:
 def _has_today_value(key: str) -> Callable[[dict], bool]:
     """Litres and kWh are null until a nozzle rating is configured."""
     return lambda s: _accounting(s, "today").get(key) is not None
+
+
+def _metered(state: dict) -> bool:
+    """The server meters the burner, so it can count the hot-water store. Yesterday too:
+    today's figure is empty for the first moments after midnight."""
+    return any(
+        (_accounting(state, day).get("burner") or {}).get("metered")
+        for day in ("today", "yesterday")
+    )
+
+
+def _day_start(state: dict) -> datetime | None:
+    """Local midnight of the day the server is counting (`date.toordinal`)."""
+    day = _accounting(state, "today").get("day")
+    if not isinstance(day, int) or day < 700_000:  # the demo counts days from 0
+        return None
+    return dt_util.start_of_local_day(date.fromordinal(day))
+
+
+def _store_today(state: dict, key: str) -> Any:
+    return (_accounting(state, "today").get("burner") or {}).get(key)
 
 
 def _alerts(state: dict) -> list[dict[str, Any]]:
@@ -75,6 +102,15 @@ def _has_tank(state: dict) -> bool:
     return state.get("oil_tank") is not None
 
 
+def _reports(key: str) -> Callable[[dict], bool]:
+    """The server reports this part of the oil tank (Radiate 1.3 and later)."""
+    return lambda s: key in _tank(s)
+
+
+def _part(state: dict, part: str, key: str) -> Any:
+    return (_tank(state).get(part) or {}).get(key)
+
+
 def _refill_time(state: dict) -> Any:
     at = (_tank(state).get("last_refill") or {}).get("at")
     return dt_util.parse_datetime(at) if at else None
@@ -85,6 +121,13 @@ def _refill_attrs(state: dict) -> dict[str, Any]:
     return {k: last.get(k) for k in ("added_litres", "before_litres", "after_litres")}
 
 
+def _burn_rate_status(state: dict) -> str | None:
+    status = _part(state, "burn_rate", "status")
+    if status == "implausible":  # what Radiate 1.1 and 1.2 called a mismatch
+        return "mismatch"
+    return status if status in BURN_RATE_STATUS else None
+
+
 def _burn_rate_attrs(state: dict) -> dict[str, Any]:
     rate = _tank(state).get("burn_rate") or {}
     return {
@@ -93,6 +136,8 @@ def _burn_rate_attrs(state: dict) -> dict[str, Any]:
             "status",
             "nozzle_lph",
             "ratio",
+            "margin_lph",
+            "standing_litres_per_day",
             "days",
             "days_needed",
             "drop_litres",
@@ -241,6 +286,43 @@ HOUSE_SENSORS = (
         value=lambda s: _accounting(s, "today").get("litres"),
         attrs=lambda s: {"basis": _accounting(s, "today").get("basis")},
     ),
+    # `oil_today` is heating only. These add the hot-water store. They are `total` with a
+    # `last_reset`, not `total_increasing`: a server restored from a save a few minutes old
+    # reports a little less, which statistics would count as a reset and add again.
+    RadiateSensorDescription(
+        key="store_burner_hours_today",
+        translation_key="store_burner_hours_today",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.HOURS,
+        state_class=SensorStateClass.TOTAL,
+        daily=True,
+        suggested_display_precision=2,
+        exists=_metered,
+        value=lambda s: _store_today(s, "store_hours"),
+    ),
+    RadiateSensorDescription(
+        key="store_oil_today",
+        translation_key="store_oil_today",
+        device_class=SensorDeviceClass.VOLUME,
+        native_unit_of_measurement=UnitOfVolume.LITERS,
+        state_class=SensorStateClass.TOTAL,
+        daily=True,
+        suggested_display_precision=2,
+        exists=lambda s: _metered(s) and _has_today_value("litres")(s),
+        value=lambda s: _store_today(s, "store_litres"),
+    ),
+    RadiateSensorDescription(
+        key="total_oil_today",
+        translation_key="total_oil_today",
+        device_class=SensorDeviceClass.VOLUME,
+        native_unit_of_measurement=UnitOfVolume.LITERS,
+        state_class=SensorStateClass.TOTAL,
+        daily=True,
+        suggested_display_precision=2,
+        exists=_has_today_value("litres_total"),
+        value=lambda s: _accounting(s, "today").get("litres_total"),
+        attrs=lambda s: {"basis": _accounting(s, "today").get("basis")},
+    ),
     RadiateSensorDescription(
         key="heat_today",
         translation_key="heat_today",
@@ -272,8 +354,8 @@ HOUSE_SENSORS = (
     ),
 )
 
-# The oil tank, from the level Home Assistant reports (oil_tank.py). The level is the
-# median of the last day's readings, not the latest one, which is an attribute.
+# The oil tank, from the level Home Assistant reports (oil_tank.py). The level is worked
+# out from the last day's readings, not the latest one, which is an attribute.
 # Created when a tank entity is picked or the server already has tank readings.
 TANK_SENSORS = (
     RadiateSensorDescription(
@@ -312,6 +394,89 @@ TANK_SENSORS = (
         },
     ),
     RadiateSensorDescription(
+        key="oil_days_left_low",
+        translation_key="oil_days_left_low",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        exists=_reports("days_left_low"),
+        value=lambda s: _tank(s).get("days_left_low"),
+    ),
+    RadiateSensorDescription(
+        key="oil_days_left_high",
+        translation_key="oil_days_left_high",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        exists=_reports("days_left_high"),
+        value=lambda s: _tank(s).get("days_left_high"),
+    ),
+    # How fast the tank falls, whatever uses the oil, then how that splits.
+    RadiateSensorDescription(
+        key="oil_per_day",
+        translation_key="oil_per_day",
+        native_unit_of_measurement=LITRES_PER_DAY,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        exists=_reports("measured_use"),
+        value=lambda s: _part(s, "measured_use", "litres_per_day"),
+        attrs=lambda s: {
+            k: _part(s, "measured_use", k)
+            for k in (
+                "low",
+                "high",
+                "status",
+                "trend",
+                "usual_litres_per_day",
+                "carried",
+                "days",
+                "drop_litres",
+                "resolution_litres",
+            )
+        },
+    ),
+    RadiateSensorDescription(
+        key="boiler_oil_per_day",
+        translation_key="boiler_oil_per_day",
+        native_unit_of_measurement=LITRES_PER_DAY,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        exists=_reports("shares"),
+        value=lambda s: _part(s, "shares", "boiler_litres_per_day"),
+        attrs=lambda s: {
+            "ratio": _part(s, "shares", "boiler_ratio"),
+            "days": _part(s, "shares", "boiler_days"),
+        },
+    ),
+    RadiateSensorDescription(
+        key="other_oil_per_day",
+        translation_key="other_oil_per_day",
+        native_unit_of_measurement=LITRES_PER_DAY,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=1,
+        exists=_reports("shares"),
+        value=lambda s: _part(s, "shares", "other_litres_per_day"),
+        attrs=lambda s: {
+            "low": _part(s, "shares", "other_low"),
+            "high": _part(s, "shares", "other_high"),
+            "appliance": _part(s, "shares", "other_name"),
+            "recent": _part(s, "shares", "other_recent_litres_per_day"),
+            "usual": _part(s, "shares", "other_usual_litres_per_day"),
+            "mismatch": _tank(s).get("mismatch"),
+        },
+    ),
+    RadiateSensorDescription(
+        key="oil_burn_rate_status",
+        translation_key="oil_burn_rate_status",
+        device_class=SensorDeviceClass.ENUM,
+        options=BURN_RATE_STATUS,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        exists=_has_tank,
+        value=_burn_rate_status,
+    ),
+    RadiateSensorDescription(
         key="oil_burn_rate",
         translation_key="oil_burn_rate",
         native_unit_of_measurement="L/h",
@@ -342,9 +507,10 @@ async def async_setup_entry(
     entities: list[SensorEntity] = [
         RadiateHouseSensor(coordinator, d) for d in HOUSE_SENSORS if d.exists(coordinator.data)
     ]
-    tank = coordinator.data.get("oil_tank")
-    if tank is not None and (entry.options.get(CONF_OIL_TANK) or tank.get("measured_since")):
-        entities.extend(RadiateHouseSensor(coordinator, d) for d in TANK_SENSORS)
+    if has_oil_tank(entry, coordinator.data):
+        entities.extend(
+            RadiateHouseSensor(coordinator, d) for d in TANK_SENSORS if d.exists(coordinator.data)
+        )
     for room in coordinator.house["rooms"]:
         for d in ROOM_SENSORS:
             if d.key != "temperature" and not room["controllable"]:
@@ -379,6 +545,10 @@ class RadiateHouseSensor(RadiateEntity, SensorEntity):
     @property
     def native_value(self) -> Any:
         return self.entity_description.value(self.coordinator.data)
+
+    @property
+    def last_reset(self) -> datetime | None:
+        return _day_start(self.coordinator.data) if self.entity_description.daily else None
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:

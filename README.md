@@ -51,7 +51,8 @@ For the house:
 - Pooled demand (`sensor.radiate_pooled_demand`, unique ID `<house id>_house_pooled_demand`), a diagnostic sensor in minutes: how long the calling rooms need the radiators at full output between them.
 - Boiler state, boiler firing, starts in the last hour, predicted burn and outdoor temperature.
 - Short-cycle extra off time, in minutes. Radiate adds this to the minimum off time for 24 hours after it sees short-cycling. Attributes give the hours left and the effective minimum off.
-- Burner hours today and starts today, plus oil used today (litres) and heat delivered today (kWh) when the server has a nozzle rating. They reset at local midnight. Until a burner-firing signal exists they count relay time, so litres and kWh are an upper bound.
+- Burner hours today and starts today, plus oil used today (litres) and heat delivered today (kWh) when the server has a nozzle rating. They reset at local midnight and cover heating only. Where Radiate can't meter the burner they count relay time, so litres and kWh are an upper bound.
+- Hot-water burner hours today (measured) and Hot-water oil used today (estimate), where Radiate meters the burner. Total oil used today (estimate) adds heating and hot water. It needs Radiate 1.3 or later.
 - Balance score for yesterday, 0 to 100. It's higher when rooms reached their setpoints closer together.
 - Alerts: the number of current alerts, with each one's code, message and room in the `alerts` attribute.
 
@@ -82,7 +83,7 @@ house:
   outdoor_source: home_assistant
 ```
 
-For a weather entity the integration reads its `temperature` attribute, and for a sensor its state, converted to °C. It sends the reading when it changes and again every 15 minutes, with the time the entity last reported, so Radiate can tell a reading that has stopped updating from one that's just steady. `unknown` and `unavailable` aren't sent. Radiate ignores a reading older than `house.outdoor_stale_after_min` (3 hours by default) and then assumes 5 °C, as it does with no outdoor sensor, and shows the alert `outdoor.stale`. If you clear the entity, the integration tells Radiate to forget its last reading.
+For a weather entity the integration reads its `temperature` attribute, and for a sensor its state, converted to °C. It sends the reading when it changes and again every 15 minutes, and a repeat counts as a new reading, so a steady temperature doesn't go stale. `unknown` and `unavailable` aren't sent. Use an entity that becomes unavailable when its sensor stops. If it keeps its last value instead, the integration stops counting repeats as new once the entity hasn't reported for 12 hours. Radiate ignores a reading older than `house.outdoor_stale_after_min` (3 hours by default) and then assumes 5 °C, as it does with no outdoor sensor, and shows the alert `outdoor.stale`. If you clear the entity, the integration tells Radiate to forget its last reading.
 
 The Outdoor temperature sensor (`sensor.radiate_outdoor_temperature`) shows the temperature Radiate is using, whichever source it came from.
 
@@ -90,25 +91,33 @@ The Outdoor temperature sensor (`sensor.radiate_outdoor_temperature`) shows the 
 
 If Home Assistant has a sensor for the oil left in your tank, Radiate 1.1 or later can use it. Go to **Settings** > **Devices & services** > **Radiate** > **Configure**, and pick it under **Oil tank level**. It's empty by default, so nothing is sent. The sensor needs a volume device class; any volume unit is converted to litres.
 
-The integration sends the level when it changes and again every 15 minutes, with the time the sensor last reported, so a sender that reports the same level again still counts as a fresh reading. Radiate only takes live readings: it never reads the sensor's history, so there is no tank history from before you picked it.
+The integration sends the level when it changes and again every 15 minutes, and a repeat of the same level counts as a new reading. `unknown` and `unavailable` aren't sent, so use a sensor that becomes unavailable when its sender stops. For an MQTT sensor, set `expire_after`. If it keeps its last value instead, the integration stops counting repeats as new once the entity hasn't reported for 21 days. Radiate 1.3 notices sooner: it marks the level stale when it hasn't changed for longer than your oil use allows, about 6 days at 7.6 litres a day with a sender that shows whole centimetres. Radiate only takes live readings: it never reads the sensor's history, so there is no tank history from before you picked it.
 
-These sensors appear once you pick an entity:
+These sensors appear once you pick an entity. Those marked 1.3 need Radiate 1.3 or later.
 
-- Oil left (`sensor.radiate_oil_left`), litres: the median of the last 24 hours of readings, so one wild reading doesn't move it. Attributes give the latest reading, how many readings there are and how many were noisy, whether the level is stale, and `measured_since`, when the first reading came.
-- Days of oil left (`sensor.radiate_days_of_oil_left`): the oil left divided by recent daily use. Daily use comes from the burner's firing hours over the last week, times the learned burn rate, or the nozzle rating until there is one (`use_rate`).
-- Burn rate (`sensor.radiate_burn_rate`), litres per hour, diagnostic: what the burner really burns, learned from the fall in tank level against firing hours. It's unknown until Radiate has 21 days of readings and a drop of at least 110 L. The `status` attribute says where it's got to, and `ratio` compares it with the nozzle rating.
-- Last oil refill (`sensor.radiate_last_oil_refill`): when Radiate last saw the level jump up, with the litres added.
+| Sensor | What it shows |
+|---|---|
+| Oil left (`sensor.radiate_oil_left`) | Litres, worked out from the last 24 hours of readings, so one wild reading doesn't move it. Attributes give the latest reading, how many readings there are and how many were noisy, and `measured_since` |
+| Oil used per day (measured) (`sensor.radiate_oil_used_per_day_measured`), 1.3 | Litres a day from the fall in tank level, whatever uses the oil. `low` and `high` give the range, which narrows with more days. `status` is `waiting`, `provisional` or `measured`. `trend` is `up` or `down` when the last days differ from the last 28, and `carried` is true while the rate comes from earlier days |
+| Boiler oil per day (estimate) (`sensor.radiate_boiler_oil_per_day_estimate`), 1.3 | The boiler's part of that, from its metered burner hours and the burn rate |
+| Other oil per day (estimate) (`sensor.radiate_other_oil_per_day_estimate`), 1.3 | The rest: another appliance on the same tank, such as a range cooker, or a leak. `recent` and `usual` compare the last week or two with the weeks before |
+| Days of oil left (`sensor.radiate_days_of_oil_left`) | Oil left divided by oil used per day. `use_rate` is `measured` when it comes from the tank. Until the tank has fallen far enough it comes from the boiler's burner hours, and `use_rate` is `learned` or `nozzle`. If you've named another appliance on the tank, it's unknown until then |
+| Days of oil left, low and high (estimate) (`sensor.radiate_days_of_oil_left_low_estimate`, `sensor.radiate_days_of_oil_left_high_estimate`), 1.3 | The same at the highest and lowest use a day. In the first days with another appliance named, only the high one has a value, from the boiler's use alone |
+| Burn rate (`sensor.radiate_burn_rate`), diagnostic | Litres per hour the burner burns, learned from the tank. Unknown until Radiate has at least 21 days of readings and enough of a fall. `ratio` compares it with the nozzle rating |
+| Burn rate status (`sensor.radiate_burn_rate_status`), diagnostic | Waiting, learning, learned, or doesn't match the tank |
+| Last oil refill (`sensor.radiate_last_oil_refill`) | When Radiate last saw the level jump up, with the litres added |
 
-Radiate never changes how the heating runs because of the tank level, and it doesn't apply the learned burn rate itself. If you agree with it, set `boiler.nozzle_lph` in Radiate to match.
+The Oil tank reading stale binary sensor (`binary_sensor.radiate_oil_tank_reading_stale`, problem class) turns on when Radiate has had no reading it could use for 6 hours, or the level has stopped changing, or Radiate can't work out the oil figures, and is unknown until there is a level. Oil left keeps its last value meanwhile, and days of oil left count down.
 
-### Correct recorded oil use
+If the tank falls faster than the boiler burns, Radiate raises an alert. If you know another appliance uses the tank, name it in Radiate under **Settings** > **Oil tank**. If not, check for a leak. Radiate also alerts you when oil use rises above its usual level, whether or not you've named an appliance, and when there has been no reading for a day or the level has stopped changing. If it can't work out the oil figures, it raises an alert with the last known level, and keeps that level and any other oil alerts until it can.
 
-Once the burn rate is learned, `radiate.recalculate_oil_statistics` can correct the litres and cost Home Assistant has already recorded. It multiplies the long-term statistics (what the Energy dashboard and statistics cards show) by the learned rate divided by the nozzle rating.
+Radiate never changes how the heating runs because of the tank level, and it counts litres from `boiler.nozzle_lph`, not the learned burn rate. If you agree with the learned rate, set `boiler.nozzle_lph` in Radiate to match. It can come out high if another appliance on the tank also uses more oil in cold weather, so check it against the boiler's service sheet first.
 
-1. Run it with **Apply** off. It changes nothing and returns each entity's total before and after.
-2. Run it again with **Apply** on. It first saves each entity's statistics to `config/radiate/backups/`, then writes the corrected ones.
+### Check recorded oil use
 
-By default it changes `sensor.radiate_oil_used_today`, `sensor.oil_used_this_month`, `sensor.oil_cost_today` and `sensor.oil_cost_this_month`, where they have statistics. Choose others with **Entities**. Only totals are changed. Cost is scaled by the same factor, which is right while the oil price hasn't changed. Set **Start** to leave earlier hours as they are, or **Factor** to use your own figure, 0.2 to 5.
+`radiate.recalculate_oil_statistics` shows what the litres and cost Home Assistant has recorded would come to at the learned burn rate. It returns each entity's total before and after, and changes nothing. Pick the sensors under **Entities**; only totals are included. Set **Start** to leave earlier hours as they are, or **Factor** to use your own figure, 0.2 to 5.
+
+**Apply** isn't supported, and returns an error. One factor can't correct the record while another appliance might draw from the same tank. Home Assistant also keeps its own running sum, so importing corrected hours would leave a jump where new hours join them.
 
 ## Radiate panel
 
@@ -141,7 +150,7 @@ Home Assistant's own websocket debug log (`homeassistant.components.websocket_ap
 - `radiate.clear_override`: returns the targeted rooms to their schedules.
 - `radiate.set_away`: `person` (a Radiate person ID, or their linked `person` entity) and `until` (a date and time). The person counts as away until then, and Radiate warms their rooms in time for their return.
 - `radiate.clear_away`: `person`. Counts them as home again.
-- `radiate.recalculate_oil_statistics`: `entity_id`, `factor`, `start` and `apply`. See [Correct recorded oil use](#correct-recorded-oil-use).
+- `radiate.recalculate_oil_statistics`: `entity_id` (required), `factor` and `start`. It changes nothing. See [Check recorded oil use](#check-recorded-oil-use).
 
 ## Development
 

@@ -40,7 +40,7 @@
         },
         "data_description": {
           "outdoor_entity": "A weather entity or a temperature sensor outside, sent to Radiate as the outdoor temperature. Radiate uses it when its house file sets house.outdoor_source to home_assistant or both. Leave it empty to send nothing.",
-          "oil_tank_entity": "A sensor giving the oil left in the tank, in litres or another volume unit. Radiate shows the oil left and the days of oil left, spots refills and learns the burner's real burn rate from it. It never controls the heating from it. Leave it empty to send nothing.",
+          "oil_tank_entity": "A sensor giving the oil left in the tank, in litres or another volume unit. Radiate works out the oil left, how much is used a day and the days of oil left, and spots refills. The sensor should become unavailable when its sender stops. Radiate never controls the heating from it. Leave it empty to send nothing.",
           "public_url": "The address you open Radiate's web UI at, exactly as set in Radiate's auth.public_url. The panel shows Radiate at this address.",
           "panel": "Adds a Radiate panel to the sidebar for everyone. With Home Assistant sign-in turned on in Radiate (auth.home_assistant), each person is signed in to Radiate as themselves with no Radiate password: Home Assistant admins as Radiate admins and everyone else as household, unless Radiate's settings say otherwise. Needs the access token."
         }
@@ -59,6 +59,7 @@
       "boiler_firing": { "name": "Boiler firing" },
       "store": { "name": "Hot-water store" },
       "store_boost": { "name": "Hot-water boost" },
+      "oil_tank_stale": { "name": "Oil tank reading stale" },
       "fire": { "name": "Fire detected" },
       "valve_untrusted": { "name": "Stuck valve" },
       "away": {
@@ -117,10 +118,27 @@
       "burner_hours_today": { "name": "Burner hours today" },
       "relay_starts_today": { "name": "Starts today" },
       "oil_today": { "name": "Oil used today" },
+      "store_burner_hours_today": { "name": "Hot-water burner hours today (measured)" },
+      "store_oil_today": { "name": "Hot-water oil used today (estimate)" },
+      "total_oil_today": { "name": "Total oil used today (estimate)" },
       "heat_today": { "name": "Heat delivered today" },
       "oil_left": { "name": "Oil left" },
       "oil_days_left": { "name": "Days of oil left" },
+      "oil_days_left_low": { "name": "Days of oil left, low (estimate)" },
+      "oil_days_left_high": { "name": "Days of oil left, high (estimate)" },
+      "oil_per_day": { "name": "Oil used per day (measured)" },
+      "boiler_oil_per_day": { "name": "Boiler oil per day (estimate)" },
+      "other_oil_per_day": { "name": "Other oil per day (estimate)" },
       "oil_burn_rate": { "name": "Burn rate" },
+      "oil_burn_rate_status": {
+        "name": "Burn rate status",
+        "state": {
+          "waiting": "Waiting",
+          "learning": "Learning",
+          "learned": "Learned",
+          "mismatch": "Doesn't match the tank"
+        }
+      },
       "oil_last_refill": { "name": "Last oil refill" },
       "balance_score_yesterday": { "name": "Balance score, yesterday" },
       "alerts": { "name": "Alerts" }
@@ -152,11 +170,11 @@
   "services": {
     "recalculate_oil_statistics": {
       "name": "Recalculate oil statistics",
-      "description": "Scale the recorded litres and cost by the burn rate Radiate learned from the tank level, divided by the nozzle rating, so history matches the corrected rate. Runs as a dry run unless Apply is on. With Apply, each entity's statistics are saved to config/radiate/backups first.",
+      "description": "Show what multiplying recorded litres and cost by a factor would do to their totals. It changes nothing. The factor is the burn rate Radiate learned from the tank level divided by the nozzle rating, unless you give one.",
       "fields": {
         "entity_id": {
           "name": "Entities",
-          "description": "Litres and cost entities to recalculate. Defaults to Radiate's oil used today and the oil used and cost helpers. Only totals are changed."
+          "description": "The litres and cost entities to work out. Only totals are included."
         },
         "factor": {
           "name": "Factor",
@@ -164,11 +182,11 @@
         },
         "start": {
           "name": "Start",
-          "description": "Recalculate from this time on. Earlier hours stay as they are. Leave empty for all of history."
+          "description": "Work it out from this time on and leave earlier hours as they are. Leave empty for all of history."
         },
         "apply": {
           "name": "Apply",
-          "description": "Write the changes. Off: return the totals before and after and change nothing."
+          "description": "Not supported. Turning it on returns an error that says why."
         }
       }
     },
