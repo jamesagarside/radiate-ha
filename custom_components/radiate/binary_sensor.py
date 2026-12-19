@@ -1,5 +1,5 @@
-"""Boiler firing, the hot-water store, a stale oil tank reading, detected fire and stuck
-valves."""
+"""Boiler firing, the burner, its metering, the hot-water store, a stale oil tank reading,
+detected fire and stuck valves."""
 
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from . import RadiateConfigEntry
 from .entity import RadiateEntity
 from .oil_tank import has_oil_tank
 from .presence import away_entities
+from .sensor import accounting, metered
 
 
 async def async_setup_entry(
@@ -29,6 +30,13 @@ async def async_setup_entry(
         for cls in (Store, StoreBoost)
         if isinstance(store, dict) and cls.FIELD in store
     ]
+    entities += [
+        Burner(coordinator, key, part)
+        for key, part in (("heating_burner", "boiler"), ("store_burner", "store"))
+        if metered(coordinator.data) and "burner" in (coordinator.data.get(part) or {})
+    ]
+    if "relay_unread_s" in accounting(coordinator.data, "today"):
+        entities.append(MeteringProblem(coordinator))
     if has_oil_tank(entry, coordinator.data):
         entities.append(OilTankStale(coordinator))
     entities += [
@@ -55,6 +63,48 @@ class BoilerFiring(RadiateEntity, BinarySensorEntity):
     @property
     def is_on(self) -> bool:
         return self.coordinator.data["boiler"]["state"] == "firing"
+
+
+class Burner(RadiateEntity, BinarySensorEntity):
+    """The burner firing for one circuit, from the relay's power metering. "Boiler firing" is
+    Radiate's call for heat, inside which the boiler's own thermostat cycles the burner."""
+
+    _attr_device_class = BinarySensorDeviceClass.RUNNING
+
+    def __init__(self, coordinator, key: str, part: str) -> None:
+        super().__init__(coordinator, key)
+        self._attr_translation_key = key
+        self._part = part
+
+    @property
+    def is_on(self) -> bool | None:
+        """None when this reading had no power value."""
+        return (self.coordinator.data.get(self._part) or {}).get("burner")
+
+
+class MeteringProblem(RadiateEntity, BinarySensorEntity):
+    """On while the server has an alert about metering the burner: the relay couldn't be
+    read today, or its power doesn't show the burner clearly."""
+
+    _attr_translation_key = "metering_problem"
+    _attr_device_class = BinarySensorDeviceClass.PROBLEM
+    _attr_entity_category = EntityCategory.DIAGNOSTIC
+
+    def __init__(self, coordinator) -> None:
+        super().__init__(coordinator, "metering_problem")
+
+    @property
+    def _messages(self) -> list[str]:
+        alerts = self.coordinator.data.get("alert_details") or []
+        return [a["message"] for a in alerts if (a.get("code") or "").startswith("metering.")]
+
+    @property
+    def is_on(self) -> bool:
+        return bool(self._messages)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"messages": self._messages}
 
 
 class _StoreField(RadiateEntity, BinarySensorEntity):

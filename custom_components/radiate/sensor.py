@@ -3,9 +3,10 @@ alerts."""
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
 from dataclasses import dataclass
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -21,8 +22,9 @@ from homeassistant.const import (
     UnitOfTemperature,
     UnitOfTime,
     UnitOfVolume,
+    UnitOfVolumeFlowRate,
 )
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, State, callback
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
@@ -31,6 +33,10 @@ from .entity import RadiateEntity
 from .oil_tank import has_oil_tank
 
 LITRES_PER_DAY = "L/day"
+# How far back to look for the last figure Home Assistant recorded: what the recorder keeps
+# by default. The states read at most, as an outage can end in many `unavailable` ones.
+RECORDED_WITHIN = timedelta(days=10)
+RECORDED_STATES = 100
 BURN_RATE_STATUS = ["waiting", "learning", "learned", "mismatch"]
 
 
@@ -42,38 +48,45 @@ class RadiateSensorDescription(SensorEntityDescription):
     # update for availability.
     exists: Callable[[dict], bool] = lambda _: True
     attrs: Callable[[dict], dict[str, Any]] | None = None
-    # A total that starts again at midnight, with the `last_reset` that says so.
+    # A total that starts again at midnight: see RadiateDailySensor.
     daily: bool = False
 
 
-def _accounting(state: dict, day: str) -> dict:
+def accounting(state: dict, day: str) -> dict:
     return (state.get("accounting") or {}).get(day) or {}
 
 
 def _has_today_value(key: str) -> Callable[[dict], bool]:
     """Litres and kWh are null until a nozzle rating is configured."""
-    return lambda s: _accounting(s, "today").get(key) is not None
+    return lambda s: accounting(s, "today").get(key) is not None
 
 
-def _metered(state: dict) -> bool:
+def metered(state: dict) -> bool:
     """The server meters the burner, so it can count the hot-water store. Yesterday too:
     today's figure is empty for the first moments after midnight."""
     return any(
-        (_accounting(state, day).get("burner") or {}).get("metered")
+        (accounting(state, day).get("burner") or {}).get("metered")
         for day in ("today", "yesterday")
     )
 
 
-def _day_start(state: dict) -> datetime | None:
-    """Local midnight of the day the server is counting (`date.toordinal`)."""
-    day = _accounting(state, "today").get("day")
-    if not isinstance(day, int) or day < 700_000:  # the demo counts days from 0
-        return None
-    return dt_util.start_of_local_day(date.fromordinal(day))
+def _burner_today(state: dict, key: str) -> Any:
+    return (accounting(state, "today").get("burner") or {}).get(key)
 
 
-def _store_today(state: dict, key: str) -> Any:
-    return (_accounting(state, "today").get("burner") or {}).get(key)
+def _burner_starts_attrs(state: dict) -> dict[str, Any]:
+    return {
+        "heating": _burner_today(state, "heating_starts"),
+        "hot_water": _burner_today(state, "store_starts"),
+        "last_hour": state["boiler"].get("burner_starts_last_hour"),
+        "max_in_hour": _burner_today(state, "max_starts_in_hour"),
+        "relights": _burner_today(state, "relights"),
+        "relights_per_relay_hour": _burner_today(state, "relights_per_relay_hour"),
+    }
+
+
+def _minutes(seconds: float | None) -> float | None:
+    return None if seconds is None else round(seconds / 60, 2)
 
 
 def _alerts(state: dict) -> list[dict[str, Any]]:
@@ -255,24 +268,28 @@ HOUSE_SENSORS = (
         value=lambda s: (s["boiler"]["short_cycle"] or {}).get("extra_off_min", 0),
         attrs=_short_cycle_attrs,
     ),
-    # Daily totals restart from zero at local midnight, which TOTAL_INCREASING allows.
+    # Daily totals restart from zero at local midnight. They are `total` with a `last_reset`,
+    # not `total_increasing`: a server restored from a save a few minutes old reports a little
+    # less, which statistics would count as a reset and add again.
     RadiateSensorDescription(
         key="burner_hours_today",
         translation_key="burner_hours_today",
         device_class=SensorDeviceClass.DURATION,
         native_unit_of_measurement=UnitOfTime.HOURS,
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
+        daily=True,
         suggested_display_precision=2,
-        value=lambda s: _accounting(s, "today").get("burner_hours"),
-        attrs=lambda s: {"basis": _accounting(s, "today").get("basis")},
+        value=lambda s: accounting(s, "today").get("burner_hours"),
+        attrs=lambda s: {"basis": accounting(s, "today").get("basis")},
     ),
     RadiateSensorDescription(
         key="relay_starts_today",
         translation_key="relay_starts_today",
-        state_class=SensorStateClass.TOTAL_INCREASING,
-        value=lambda s: _accounting(s, "today").get("starts"),
+        state_class=SensorStateClass.TOTAL,
+        daily=True,
+        value=lambda s: accounting(s, "today").get("starts"),
         attrs=lambda s: {
-            "max_starts_in_hour": _accounting(s, "today").get("max_starts_in_hour"),
+            "max_starts_in_hour": accounting(s, "today").get("max_starts_in_hour"),
         },
     ),
     RadiateSensorDescription(
@@ -280,15 +297,14 @@ HOUSE_SENSORS = (
         translation_key="oil_today",
         device_class=SensorDeviceClass.VOLUME,
         native_unit_of_measurement=UnitOfVolume.LITERS,
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
+        daily=True,
         suggested_display_precision=2,
         exists=_has_today_value("litres"),
-        value=lambda s: _accounting(s, "today").get("litres"),
-        attrs=lambda s: {"basis": _accounting(s, "today").get("basis")},
+        value=lambda s: accounting(s, "today").get("litres"),
+        attrs=lambda s: {"basis": accounting(s, "today").get("basis")},
     ),
-    # `oil_today` is heating only. These add the hot-water store. They are `total` with a
-    # `last_reset`, not `total_increasing`: a server restored from a save a few minutes old
-    # reports a little less, which statistics would count as a reset and add again.
+    # `oil_today` is heating only. These add the hot-water store.
     RadiateSensorDescription(
         key="store_burner_hours_today",
         translation_key="store_burner_hours_today",
@@ -297,8 +313,8 @@ HOUSE_SENSORS = (
         state_class=SensorStateClass.TOTAL,
         daily=True,
         suggested_display_precision=2,
-        exists=_metered,
-        value=lambda s: _store_today(s, "store_hours"),
+        exists=metered,
+        value=lambda s: _burner_today(s, "store_hours"),
     ),
     RadiateSensorDescription(
         key="store_oil_today",
@@ -308,8 +324,8 @@ HOUSE_SENSORS = (
         state_class=SensorStateClass.TOTAL,
         daily=True,
         suggested_display_precision=2,
-        exists=lambda s: _metered(s) and _has_today_value("litres")(s),
-        value=lambda s: _store_today(s, "store_litres"),
+        exists=lambda s: metered(s) and _has_today_value("litres")(s),
+        value=lambda s: _burner_today(s, "store_litres"),
     ),
     RadiateSensorDescription(
         key="total_oil_today",
@@ -320,28 +336,56 @@ HOUSE_SENSORS = (
         daily=True,
         suggested_display_precision=2,
         exists=_has_today_value("litres_total"),
-        value=lambda s: _accounting(s, "today").get("litres_total"),
-        attrs=lambda s: {"basis": _accounting(s, "today").get("basis")},
+        value=lambda s: accounting(s, "today").get("litres_total"),
+        attrs=lambda s: {"basis": accounting(s, "today").get("basis")},
     ),
     RadiateSensorDescription(
         key="heat_today",
         translation_key="heat_today",
         device_class=SensorDeviceClass.ENERGY,
         native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
-        state_class=SensorStateClass.TOTAL_INCREASING,
+        state_class=SensorStateClass.TOTAL,
+        daily=True,
         suggested_display_precision=1,
         exists=_has_today_value("kwh"),
-        value=lambda s: _accounting(s, "today").get("kwh"),
-        attrs=lambda s: {"basis": _accounting(s, "today").get("basis")},
+        value=lambda s: accounting(s, "today").get("kwh"),
+        attrs=lambda s: {"basis": accounting(s, "today").get("basis")},
+    ),
+    # The burner lighting, for heating or hot water. `relay_starts_today` is Radiate's calls.
+    RadiateSensorDescription(
+        key="burner_starts_today",
+        translation_key="burner_starts_today",
+        state_class=SensorStateClass.TOTAL,
+        daily=True,
+        exists=lambda s: metered(s) and "starts" in accounting(s, "today")["burner"],
+        value=lambda s: _burner_today(s, "starts"),
+        attrs=_burner_starts_attrs,
+    ),
+    # Time the server ran but couldn't read the relay or its power, so counted no burner.
+    RadiateSensorDescription(
+        key="relay_unread_today",
+        translation_key="relay_unread_today",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.MINUTES,
+        state_class=SensorStateClass.TOTAL,
+        daily=True,
+        entity_category=EntityCategory.DIAGNOSTIC,
+        suggested_display_precision=0,
+        exists=lambda s: "relay_unread_s" in accounting(s, "today"),
+        value=lambda s: _minutes(accounting(s, "today").get("relay_unread_s")),
+        attrs=lambda s: {
+            "unseen_min": _minutes(accounting(s, "today").get("unseen_s")),
+            "partial": accounting(s, "today").get("partial"),
+        },
     ),
     RadiateSensorDescription(
         key="balance_score_yesterday",
         translation_key="balance_score_yesterday",
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
-        value=lambda s: (_accounting(s, "yesterday").get("balance") or {}).get("score"),
+        value=lambda s: (accounting(s, "yesterday").get("balance") or {}).get("score"),
         attrs=lambda s: {
-            k: (_accounting(s, "yesterday").get("balance") or {}).get(k)
+            k: (accounting(s, "yesterday").get("balance") or {}).get(k)
             for k in ("arrival_spread_min", "starts_measured")
         },
     ),
@@ -479,7 +523,8 @@ TANK_SENSORS = (
     RadiateSensorDescription(
         key="oil_burn_rate",
         translation_key="oil_burn_rate",
-        native_unit_of_measurement="L/h",
+        device_class=SensorDeviceClass.VOLUME_FLOW_RATE,
+        native_unit_of_measurement=UnitOfVolumeFlowRate.LITERS_PER_HOUR,
         state_class=SensorStateClass.MEASUREMENT,
         entity_category=EntityCategory.DIAGNOSTIC,
         suggested_display_precision=2,
@@ -505,7 +550,9 @@ async def async_setup_entry(
 ) -> None:
     coordinator = entry.runtime_data.coordinator
     entities: list[SensorEntity] = [
-        RadiateHouseSensor(coordinator, d) for d in HOUSE_SENSORS if d.exists(coordinator.data)
+        (RadiateDailySensor if d.daily else RadiateHouseSensor)(coordinator, d)
+        for d in HOUSE_SENSORS
+        if d.exists(coordinator.data)
     ]
     if has_oil_tank(entry, coordinator.data):
         entities.extend(
@@ -539,18 +586,104 @@ class RadiateHouseSensor(RadiateEntity, SensorEntity):
         self.entity_description = description
 
     @property
+    def figures(self) -> dict:
+        """The server's state this sensor reads."""
+        return self.coordinator.data
+
+    @property
     def available(self) -> bool:
-        return super().available and self.entity_description.exists(self.coordinator.data)
+        return super().available and self.entity_description.exists(self.figures)
 
     @property
     def native_value(self) -> Any:
-        return self.entity_description.value(self.coordinator.data)
-
-    @property
-    def last_reset(self) -> datetime | None:
-        return _day_start(self.coordinator.data) if self.entity_description.daily else None
+        return self.entity_description.value(self.figures)
 
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         attrs = self.entity_description.attrs
-        return attrs(self.coordinator.data) if attrs else None
+        return attrs(self.figures) if attrs else None
+
+
+class RadiateDailySensor(RadiateHouseSensor):
+    """A total the server starts again at midnight, written so that the sum Home Assistant
+    keeps of it equals what the server counted.
+
+    Home Assistant adds up the changes between the states it has and starts again at a new
+    `last_reset`. So on the first reading of a new day it is first given the last day's
+    closing total, which holds what was counted after its last reading: 30 seconds of it on
+    a normal night, hours after an outage. The recorder says which day that reading was
+    from, as Home Assistant may have been restarted since.
+
+    An existing sensor that gains a `last_reset` partway through a day would have that day's
+    total added again, so a day recorded without one (by 1.2.0 and earlier) is finished
+    without one.
+    """
+
+    def __init__(self, coordinator, description: RadiateSensorDescription) -> None:
+        super().__init__(coordinator, description)
+        self._day: int | None = None  # the day of the last figure Home Assistant has
+        self._unmarked: int | None = None  # the day to finish without a `last_reset`
+        self._closing: dict | None = None  # the closed day's figures, while writing them
+
+    async def async_added_to_hass(self) -> None:
+        await super().async_added_to_hass()
+        if (last := await self._last_recorded()) is not None:
+            reset = dt_util.parse_datetime(last.attributes.get("last_reset") or "")
+            self._day = dt_util.as_local(reset or last.last_updated).toordinal()
+            if reset is None:
+                self._unmarked = self._day
+
+    async def _last_recorded(self) -> State | None:
+        """The last figure Home Assistant recorded, or None without one (or a recorder)."""
+        if "recorder" not in self.hass.config.components:
+            return None
+        from homeassistant.components.recorder import get_instance
+        from homeassistant.components.recorder.history import state_changes_during_period
+
+        states = await get_instance(self.hass).async_add_executor_job(
+            lambda: state_changes_during_period(
+                self.hass,
+                dt_util.utcnow() - RECORDED_WITHIN,
+                entity_id=self.entity_id,
+                descending=True,
+                limit=RECORDED_STATES,
+                include_start_time_state=False,
+            )
+        )
+        numbers = (s for s in states.get(self.entity_id, []) if _is_number(s.state))
+        return max(numbers, key=lambda s: s.last_updated, default=None)
+
+    @callback
+    def _async_write_ha_state(self) -> None:
+        """On a new day, write the last closed day's total before today's figure. Every
+        write comes through here, including the first after a restart."""
+        if self.coordinator.last_update_success:
+            data = self.coordinator.data
+            today, closed = accounting(data, "today").get("day"), accounting(data, "yesterday")
+            day = closed.get("day")
+            if None not in (self._day, today, day) and self._day <= day < today:
+                self._closing = {**data, "accounting": {"today": closed}}
+                if self.native_value is not None:
+                    super()._async_write_ha_state()
+                self._closing = None
+            self._day = today
+        super()._async_write_ha_state()
+
+    @property
+    def figures(self) -> dict:
+        return self._closing or self.coordinator.data
+
+    @property
+    def last_reset(self) -> datetime | None:
+        """Local midnight of the day the server is counting (`date.toordinal`)."""
+        day = accounting(self.figures, "today").get("day")
+        if day is None or day == self._unmarked:
+            return None
+        return dt_util.start_of_local_day(date.fromordinal(day))
+
+
+def _is_number(state: str) -> bool:
+    try:
+        return math.isfinite(float(state))
+    except ValueError:
+        return False
