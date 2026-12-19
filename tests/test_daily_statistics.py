@@ -24,7 +24,7 @@ from custom_components.radiate.sensor import RadiateDailySensor
 
 from .conftest import mock_server, setup_integration
 
-# Each daily sensor, and where the server reports it in `accounting.today`.
+# Each daily sensor, and where the server reports it in `accounting.today` or `oil.today`.
 DAILY = {
     "sensor.radiate_burner_hours_today": ("burner_hours",),
     "sensor.radiate_starts_today": ("starts",),
@@ -35,6 +35,15 @@ DAILY = {
     "sensor.radiate_hot_water_oil_used_today_estimate": ("burner", "store_litres"),
     "sensor.radiate_burner_starts_today_measured": ("burner", "starts"),
     "sensor.radiate_relay_unread_today": ("relay_unread_s",),
+    "sensor.radiate_range_cooker_cost_today_estimate": (
+        "oil",
+        "appliances",
+        "range_cooker",
+        "cost",
+    ),
+    "sensor.radiate_range_cooker_heat_today_estimate": ("oil", "appliances", "range_cooker", "kwh"),
+    "sensor.radiate_boiler_cost_today_estimate": ("oil", "boiler", "cost"),
+    "sensor.radiate_oil_cost_today_estimate": ("oil", "tank", "cost"),
 }
 OIL = "sensor.radiate_oil_used_today"
 MONDAY = date(2026, 12, 14)
@@ -56,13 +65,18 @@ class House:
         state = copy.deepcopy(self.template)
         for name, figures in (("today", (day, value)), ("yesterday", closed)):
             if figures is None:
-                state["accounting"][name] = None
+                state["accounting"][name] = state["oil"][name] = None
                 continue
+            state["oil"][name]["day"] = figures[0].toordinal()
             part = state["accounting"][name]
             part["day"] = figures[0].toordinal()
             part["burner"]["metered"] = True
             for path in DAILY.values():
-                target = part if len(path) == 1 else part[path[0]]
+                target = part
+                if path[0] == "oil":
+                    target, path = state["oil"][name], path[1:]
+                for key in path[:-1]:
+                    target = target[key]
                 target[path[-1]] = figures[1] * (60 if path[-1] == "relay_unread_s" else 1)
         return state
 
@@ -297,3 +311,37 @@ async def test_an_upgrade_across_midnight(server):
     server.hass.states.async_remove(OIL)
     await server.reads(TUESDAY, "00:30", 0.4, closed=(MONDAY, 5.5))
     await server.check(5.5 - 1.0 + 0.4, only=[OIL])
+
+
+async def test_the_month_starts_again_on_the_1st(server):
+    """A month's cost can go down a little, and starts again on the 1st."""
+    entity_id = "sensor.radiate_oil_cost_this_month_estimate"
+
+    async def reads(day: date, clock: str, cost: float) -> None:
+        for period in ("today", "yesterday"):
+            server.template["oil"][period]["day"] = day.toordinal()
+        server.template["oil"]["month"]["from"] = day.replace(day=1).isoformat()
+        server.template["oil"]["month"]["tank"]["cost"] = cost
+        await server.reads(day, clock, 1.0)
+
+    last, first = date(2026, 12, 31), date(2027, 1, 1)
+    await reads(last, "22:00", 250.0)
+    await reads(last, "22:30", 249.5)
+    await reads(last, "23:59", 251.0)
+    await reads(first, "00:00", 0.1)
+    await server.home_assistant_stops(first, "00:10")
+    await reads(first, "01:00", 0.6)
+    state = server.hass.states.get(entity_id)
+    assert state.attributes["last_reset"] == "2027-01-01T00:00:00+00:00"
+    await server.compile()
+    rows = await get_instance(server.hass).async_add_executor_job(
+        statistics_during_period,
+        server.hass,
+        server.start - timedelta(hours=1),
+        None,
+        {entity_id},
+        "5minute",
+        None,
+        {"sum"},
+    )
+    assert rows[entity_id][-1]["sum"] == pytest.approx(251.0 - 250.0 + 0.6)

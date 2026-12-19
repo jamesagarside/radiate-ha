@@ -1,11 +1,11 @@
-"""Room and boiler sensors, learned model parameters, daily accounting, the oil tank and
-alerts."""
+"""Room and boiler sensors, learned model parameters, daily accounting, the oil tank, what
+the oil costs and alerts."""
 
 from __future__ import annotations
 
 import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from functools import partial
 from typing import Any
@@ -30,7 +30,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import RadiateConfigEntry
-from .entity import RadiateEntity, add_as_reported
+from .entity import RadiateEntity, add_as_reported, appliance, appliances
 from .oil_tank import has_oil_tank
 
 LITRES_PER_DAY = "L/day"
@@ -50,6 +50,10 @@ class RadiateSensorDescription(SensorEntityDescription):
     attrs: Callable[[dict], dict[str, Any]] | None = None
     # A total that starts again at midnight: see RadiateDailySensor.
     daily: bool = False
+    # A total that starts again each month: see RadiateMonthSensor.
+    monthly: bool = False
+    # An amount of money, in the currency of the server's oil price.
+    money: bool = False
 
 
 def accounting(state: dict, day: str) -> dict:
@@ -164,6 +168,48 @@ def _burn_rate_attrs(state: dict) -> dict[str, Any]:
             "drop_needed_litres",
         )
     }
+
+
+def _oil(state: dict, period: str) -> dict:
+    """What burned oil and what it cost, `today` or this `month` (Radiate 1.3 and later)."""
+    return (state.get("oil") or {}).get(period) or {}
+
+
+def _price(state: dict) -> dict:
+    return (state.get("oil") or {}).get("price") or {}
+
+
+def _priced(state: dict) -> bool:
+    return bool(_price(state))
+
+
+def _cooker(state: dict, period: str, appliance_id: str, key: str) -> Any:
+    return ((_oil(state, period).get("appliances") or {}).get(appliance_id) or {}).get(key)
+
+
+def _boiler_cost_attrs(period: str) -> Callable[[dict], dict[str, Any]]:
+    def attrs(state: dict) -> dict[str, Any]:
+        boiler = _oil(state, period).get("boiler") or {}
+        return {
+            "litres": boiler.get("litres"),
+            "heating": (boiler.get("heating") or {}).get("cost"),
+            "hot_water": (boiler.get("hot_water") or {}).get("cost"),
+        }
+
+    return attrs
+
+
+def _oil_cost_attrs(period: str) -> Callable[[dict], dict[str, Any]]:
+    def attrs(state: dict) -> dict[str, Any]:
+        oil = _oil(state, period)
+        found = {
+            "litres": (oil.get("tank") or {}).get("litres"),
+            # The part that nothing explains, only while there is some.
+            "unexplained": (oil.get("unexplained") or {}).get("cost"),
+        }
+        return found | ({"days_missing": oil.get("days_missing")} if period == "month" else {})
+
+    return attrs
 
 
 ROOM_SENSORS = (
@@ -508,7 +554,8 @@ TANK_SENSORS = (
         native_unit_of_measurement=LITRES_PER_DAY,
         state_class=SensorStateClass.MEASUREMENT,
         suggested_display_precision=1,
-        exists=_reports("shares"),
+        # A named appliance has its own sensor, and a leak its own alert.
+        exists=lambda s: _reports("shares")(s) and not appliances(s),
         value=lambda s: _part(s, "shares", "other_litres_per_day"),
         attrs=lambda s: {
             "low": _part(s, "shares", "other_low"),
@@ -551,6 +598,90 @@ TANK_SENSORS = (
 )
 
 
+def _cost(key: str, period: str, part: str, attrs) -> RadiateSensorDescription:
+    return RadiateSensorDescription(
+        key=key,
+        translation_key=key,
+        device_class=SensorDeviceClass.MONETARY,
+        state_class=SensorStateClass.TOTAL,
+        daily=period == "today",
+        monthly=period == "month",
+        money=True,
+        suggested_display_precision=2,
+        exists=_priced,
+        value=lambda s: (_oil(s, period).get(part) or {}).get("cost"),
+        attrs=attrs(period),
+    )
+
+
+# What the oil costs, at the server's oil price.
+COST_SENSORS = (
+    _cost("boiler_cost_today", "today", "boiler", _boiler_cost_attrs),
+    _cost("boiler_cost_month", "month", "boiler", _boiler_cost_attrs),
+    _cost("oil_cost_today", "today", "tank", _oil_cost_attrs),
+    _cost("oil_cost_month", "month", "tank", _oil_cost_attrs),
+    RadiateSensorDescription(
+        key="oil_days_left_boiler_only",
+        translation_key="oil_days_left_boiler_only",
+        device_class=SensorDeviceClass.DURATION,
+        native_unit_of_measurement=UnitOfTime.DAYS,
+        state_class=SensorStateClass.MEASUREMENT,
+        suggested_display_precision=0,
+        exists=lambda s: _reports("days_left_boiler_only")(s) and bool(appliances(s)),
+        value=lambda s: _tank(s).get("days_left_boiler_only"),
+    ),
+)
+
+
+def appliance_sensors(aid: str) -> tuple[RadiateSensorDescription, ...]:
+    """One oil appliance's sensors. Their names take the appliance's."""
+
+    def on_tank(state: dict) -> bool:
+        return bool(appliance(state, aid))
+
+    def cost(period: str) -> RadiateSensorDescription:
+        found = _cost(f"appliance_cost_{period}", period, "", _oil_cost_attrs)
+        return replace(
+            found,
+            exists=lambda s: on_tank(s) and _priced(s),
+            value=lambda s: _cooker(s, period, aid, "cost"),
+            attrs=lambda s: {"litres": _cooker(s, period, aid, "litres")},
+        )
+
+    return (
+        RadiateSensorDescription(
+            key="appliance_oil_per_day",
+            translation_key="appliance_oil_per_day",
+            native_unit_of_measurement=LITRES_PER_DAY,
+            state_class=SensorStateClass.MEASUREMENT,
+            suggested_display_precision=1,
+            exists=on_tank,
+            value=lambda s: appliance(s, aid).get("litres_per_day"),
+            attrs=lambda s: {
+                "low": appliance(s, aid).get("low"),
+                "high": appliance(s, aid).get("high"),
+                "basis": appliance(s, aid).get("basis"),
+                "usual": appliance(s, aid).get("usual_litres_per_day"),
+                "rated": appliance(s, aid).get("rated_litres_per_day"),
+            },
+        ),
+        RadiateSensorDescription(
+            key="appliance_heat_today",
+            translation_key="appliance_heat_today",
+            device_class=SensorDeviceClass.ENERGY,
+            native_unit_of_measurement=UnitOfEnergy.KILO_WATT_HOUR,
+            state_class=SensorStateClass.TOTAL,
+            daily=True,
+            suggested_display_precision=1,
+            exists=on_tank,
+            value=lambda s: _cooker(s, "today", aid, "kwh"),
+            attrs=lambda s: {"efficiency": appliance(s, aid).get("efficiency")},
+        ),
+        cost("today"),
+        cost("month"),
+    )
+
+
 async def async_setup_entry(
     hass: HomeAssistant,
     entry: RadiateConfigEntry,
@@ -577,6 +708,24 @@ async def async_setup_entry(
                 continue
             entities.append(RadiateRoomSensor(coordinator, d, room))
     async_add_entities(entities)
+    add_as_reported(entry, async_add_entities, partial(_oil_sensors, coordinator))
+
+
+def _oil_sensors(coordinator, state: dict) -> dict[str, Callable[[], SensorEntity]]:
+    """The cost and appliance sensors the server has figures for."""
+
+    def kind(d: RadiateSensorDescription) -> type[RadiateHouseSensor]:
+        if d.monthly:
+            return RadiateMonthSensor
+        return RadiateDailySensor if d.daily else RadiateHouseSensor
+
+    found = {d.key: partial(kind(d), coordinator, d) for d in COST_SENSORS if d.exists(state)}
+    for a in appliances(state):
+        for d in appliance_sensors(a["id"]):
+            if d.exists(state):
+                key = f"{d.key}_{a['id']}"
+                found[key] = partial(kind(d), coordinator, d, key, {"appliance": a["name"]})
+    return found
 
 
 class RadiateRoomSensor(RadiateEntity, SensorEntity):
@@ -594,9 +743,23 @@ class RadiateRoomSensor(RadiateEntity, SensorEntity):
 class RadiateHouseSensor(RadiateEntity, SensorEntity):
     entity_description: RadiateSensorDescription
 
-    def __init__(self, coordinator, description: RadiateSensorDescription) -> None:
-        super().__init__(coordinator, description.key)
+    def __init__(
+        self,
+        coordinator,
+        description: RadiateSensorDescription,
+        key: str | None = None,
+        placeholders: dict[str, str] | None = None,
+    ) -> None:
+        super().__init__(coordinator, key or description.key)
         self.entity_description = description
+        if placeholders:
+            self._attr_translation_placeholders = placeholders
+
+    @property
+    def native_unit_of_measurement(self) -> str | None:
+        if self.entity_description.money:
+            return _price(self.coordinator.data).get("currency")
+        return super().native_unit_of_measurement
 
     @property
     def figures(self) -> dict:
@@ -632,8 +795,8 @@ class RadiateDailySensor(RadiateHouseSensor):
     without one.
     """
 
-    def __init__(self, coordinator, description: RadiateSensorDescription) -> None:
-        super().__init__(coordinator, description)
+    def __init__(self, *args: Any) -> None:
+        super().__init__(*args)
         self._day: int | None = None  # the day of the last figure Home Assistant has
         self._unmarked: int | None = None  # the day to finish without a `last_reset`
         self._closing: dict | None = None  # the closed day's figures, while writing them
@@ -677,6 +840,10 @@ class RadiateDailySensor(RadiateHouseSensor):
             today, day = counted_day(accounting(data, "today")), counted_day(closed)
             if None not in (self._day, today, day) and self._day <= day < today:
                 self._closing = {**data, "accounting": {"today": closed}}
+                if oil := data.get("oil"):
+                    last = oil.get("yesterday") or {}
+                    last = last if last.get("day") == day else None
+                    self._closing["oil"] = {**oil, "today": last}
                 if self.native_value is not None:
                     super()._async_write_ha_state()
                 self._closing = None
@@ -701,6 +868,16 @@ class RadiateDailySensor(RadiateHouseSensor):
         if day is None or day == self._unmarked:
             return None
         return dt_util.start_of_local_day(date.fromordinal(day))
+
+
+class RadiateMonthSensor(RadiateHouseSensor):
+    """A total the server starts again on the 1st. It can also go down a little, as the tank
+    shows more about the days behind it."""
+
+    @property
+    def last_reset(self) -> datetime | None:
+        first = dt_util.parse_date(_oil(self.figures, "month").get("from") or "")
+        return dt_util.start_of_local_day(first) if first else None
 
 
 def _is_number(state: str) -> bool:

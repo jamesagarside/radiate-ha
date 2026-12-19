@@ -114,18 +114,37 @@ These sensors appear once you pick an entity. Those marked 1.3 need Radiate 1.3 
 | Oil left (`sensor.radiate_oil_left`) | Litres, worked out from the last 24 hours of readings, so one wild reading doesn't move it. Attributes give the latest reading, how many readings there are and how many were noisy, and `measured_since` |
 | Oil used per day (measured) (`sensor.radiate_oil_used_per_day_measured`), 1.3 | Litres a day from the fall in tank level, whatever uses the oil. `low` and `high` give the range, which narrows with more days. `status` is `waiting`, `provisional` or `measured`. `trend` is `up` or `down` when the last days differ from the last 28, and `carried` is true while the rate comes from earlier days |
 | Boiler oil per day (estimate) (`sensor.radiate_boiler_oil_per_day_estimate`), 1.3 | The boiler's part of that, from its metered burner hours and the burn rate |
-| Other oil per day (estimate) (`sensor.radiate_other_oil_per_day_estimate`), 1.3 | The rest: another appliance on the same tank, such as a range cooker, or a leak. `recent` and `usual` compare the last week or two with the weeks before |
-| Days of oil left (`sensor.radiate_days_of_oil_left`) | Oil left divided by oil used per day. `use_rate` is `measured` when it comes from the tank. Until the tank has fallen far enough it comes from the boiler's burner hours, and `use_rate` is `learned` or `nozzle`. If you've named another appliance on the tank, it's unknown until then |
-| Days of oil left, low and high (estimate) (`sensor.radiate_days_of_oil_left_low_estimate`, `sensor.radiate_days_of_oil_left_high_estimate`), 1.3 | The same at the highest and lowest use a day. In the first days with another appliance named, only the high one has a value, from the boiler's use alone |
+| Other oil per day (estimate) (`sensor.radiate_other_oil_per_day_estimate`), 1.3 | The rest: another appliance on the same tank, or a leak. `recent` and `usual` compare the last week or two with the weeks before. Only while no appliance is named in Radiate: a named one has [its own sensors](#range-cooker-and-oil-costs) |
+| Days of oil left (`sensor.radiate_days_of_oil_left`) | Oil left divided by oil used per day. `use_rate` is `measured` when it comes from the tank. Until the tank has fallen far enough it comes from the boiler's burner hours, and `use_rate` is `learned` or `nozzle`. With another appliance named, `use_rate` is `expected` until then: the boiler's use plus the appliance's usual or rated use. It's unknown if Radiate has neither |
+| Days of oil left, low and high (estimate) (`sensor.radiate_days_of_oil_left_low_estimate`, `sensor.radiate_days_of_oil_left_high_estimate`), 1.3 | The same at the highest and lowest use a day. In the first days with an appliance named that has no rated use, only the high one has a value, from the boiler's use alone |
 | Burn rate (`sensor.radiate_burn_rate`), diagnostic | Litres per hour the burner burns, learned from the tank. Unknown until Radiate has at least 21 days of readings and enough of a fall. `ratio` compares it with the nozzle rating |
 | Burn rate status (`sensor.radiate_burn_rate_status`), diagnostic | Waiting, learning, learned, or doesn't match the tank |
 | Last oil refill (`sensor.radiate_last_oil_refill`) | When Radiate last saw the level jump up, with the litres added |
 
 The Oil tank reading stale binary sensor (`binary_sensor.radiate_oil_tank_reading_stale`, problem class) turns on when Radiate has had no reading it could use for 6 hours, or the level has stopped changing, or Radiate can't work out the oil figures, and is unknown until there is a level. Oil left keeps its last value meanwhile, and days of oil left count down.
 
-If the tank falls faster than the boiler burns, Radiate raises an alert. If you know another appliance uses the tank, name it in Radiate under **Settings** > **Oil tank**. If not, check for a leak. Radiate also alerts you when oil use rises above its usual level, whether or not you've named an appliance, and when there has been no reading for a day or the level has stopped changing. If it can't work out the oil figures, it raises an alert with the last known level, and keeps that level and any other oil alerts until it can.
+If the tank falls faster than the boiler and any appliance you've named explain, Radiate raises an alert. If you know another appliance uses the tank, name it in Radiate under **Settings** > **Oil tank**. If not, check for a leak. Radiate also alerts you when there has been no reading for a day or the level has stopped changing. If it can't work out the oil figures, it raises an alert with the last known level, and keeps that level and any other oil alerts until it can.
 
 Radiate never changes how the heating runs because of the tank level, and it counts litres from `boiler.nozzle_lph`, not the learned burn rate. If you agree with the learned rate, set `boiler.nozzle_lph` in Radiate to match. It can come out high if another appliance on the tank also uses more oil in cold weather, so check it against the boiler's service sheet first.
+
+## Range cooker and oil costs
+
+Radiate 1.3 and later can share the oil between the boiler and other appliances on the same tank, such as a range cooker, and work out what each costs. Name the appliance in Radiate under **Settings** > **Oil tank**. Its entities then appear in Home Assistant without a reload, and take their names from it. The entity IDs here are for an appliance named "Range cooker"; one named "Workshop stove" gets `switch.radiate_workshop_stove`, and so on. Renaming it later doesn't change the IDs.
+
+The Range cooker switch (`switch.radiate_range_cooker`) tells Radiate whether the appliance is on. It doesn't turn the appliance itself on or off. Switch it when you light or turn off the range cooker, so Radiate knows whether to expect the oil use.
+
+| Sensor | What it shows |
+|---|---|
+| Range cooker oil per day (estimate) (`sensor.radiate_range_cooker_oil_per_day_estimate`) | Litres a day, with the range in `low` and `high`. `basis` is `measured` from the tank, `learned` from its usual use, or `rated` from the figure you gave Radiate. `usual` and `rated` give those two figures |
+| Range cooker heat today (estimate) (`sensor.radiate_range_cooker_heat_today_estimate`) | kWh of heat from the oil it burned, at the `efficiency` set in Radiate |
+| Range cooker cost, today and this month (estimate) (`sensor.radiate_range_cooker_cost_today_estimate`, `sensor.radiate_range_cooker_cost_this_month_estimate`) | What its oil cost, with the litres in `litres` |
+| Boiler cost, today and this month (estimate) (`sensor.radiate_boiler_cost_today_estimate`, `sensor.radiate_boiler_cost_this_month_estimate`) | The same for the boiler. `heating` and `hot_water` split the cost |
+| Oil cost, today and this month (estimate) (`sensor.radiate_oil_cost_today_estimate`, `sensor.radiate_oil_cost_this_month_estimate`) | Everything the tank lost: the boiler, the appliances and any `unexplained` part, which has its cost in that attribute. `days_missing` on the monthly one counts days Radiate has no figures for |
+| Days of oil left, boiler only (estimate) (`sensor.radiate_days_of_oil_left_boiler_only_estimate`) | How long the oil would last with the appliances off |
+
+The cost sensors appear once Radiate has an oil price. Set one in Radiate's settings, or keep it in Home Assistant: create a number helper holding the price of one litre in your Home Assistant currency (1.08 for 108p), and pick it under **Oil price per litre** in the integration's **Configure** dialog. The integration sends it when it changes and every 15 minutes, and Radiate uses it instead of its own. If you clear the option, Radiate goes back to the price in its settings.
+
+Daily costs start again at local midnight and monthly ones on the 1st. A monthly cost can go down a little, because Radiate corrects earlier days as the tank level shows more about them. If Home Assistant or Radiate is off as the month ends, that month's statistic misses what was used after the last reading.
 
 ## Radiate panel
 

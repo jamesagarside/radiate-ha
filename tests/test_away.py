@@ -153,6 +153,7 @@ async def test_options_flow_maps_people(
         "home_worker",
         "outdoor_entity",
         "oil_tank_entity",
+        "oil_price_entity",
         "public_url",
         "panel",
     }
@@ -178,6 +179,7 @@ async def test_options_flow_without_people_offers_the_outdoor_and_tank_entities(
     assert set(result["data_schema"].schema) == {
         "outdoor_entity",
         "oil_tank_entity",
+        "oil_price_entity",
         "public_url",
         "panel",
     }

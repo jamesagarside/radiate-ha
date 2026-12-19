@@ -141,7 +141,7 @@ async def test_tank_sensors(hass: HomeAssistant, radiate_api, house, state):
     days = hass.states.get("sensor.radiate_days_of_oil_left")
     assert float(days.state) == t["days_left"]
     assert days.attributes["unit_of_measurement"] == "d"
-    assert days.attributes["use_rate"] == "nozzle"
+    assert days.attributes["use_rate"] == "expected"  # the boiler's and the range cooker's
 
     rate = hass.states.get("sensor.radiate_burn_rate")
     assert rate.state == "unknown"  # still learning
@@ -163,9 +163,10 @@ async def test_measured_use_and_shares(hass: HomeAssistant, aioclient_mock, hous
         other_low=1.6,
         other_high=8.2,
         boiler_ratio=0.3,
-        other_name="Range cooker",
+        other_name=None,
     )
     t["mismatch"] = "faster"
+    state["oil"]["appliances"] = []  # a named one has its own sensor: see test_oil_costs.py
     mock_server(aioclient_mock, house, state)
     await setup_integration(hass, house)
     used = hass.states.get("sensor.radiate_oil_used_per_day_measured")
@@ -176,7 +177,7 @@ async def test_measured_use_and_shares(hass: HomeAssistant, aioclient_mock, hous
     assert float(boiler.state) == 2.1 and boiler.attributes["ratio"] == 0.3
     other = hass.states.get("sensor.radiate_other_oil_per_day_estimate")
     assert float(other.state) == 4.9
-    assert other.attributes["appliance"] == "Range cooker"
+    assert other.attributes["appliance"] is None
     assert other.attributes["mismatch"] == "faster"
     assert float(hass.states.get("sensor.radiate_days_of_oil_left_low_estimate").state) == 94
     assert float(hass.states.get("sensor.radiate_days_of_oil_left_high_estimate").state) == 262

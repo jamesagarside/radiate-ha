@@ -25,13 +25,22 @@ def house_device(coordinator: RadiateCoordinator) -> DeviceInfo:
     )
 
 
+def appliances(state: dict) -> list[dict]:
+    """The oil appliances on the tank besides the boiler, such as a range cooker."""
+    return (state.get("oil") or {}).get("appliances") or []
+
+
+def appliance(state: dict, appliance_id: str) -> dict:
+    return next((a for a in appliances(state) if a["id"] == appliance_id), {})
+
+
 def add_as_reported(
     entry,
     async_add_entities: AddConfigEntryEntitiesCallback,
     found: Callable[[dict], dict[str, Callable[[], Entity]]],
 ) -> None:
-    """Add entities now and as the server comes to report them, such as the burner's once
-    it is metered. `found` gives each one's key and how to make it."""
+    """Add entities now and as the server comes to report them, such as a range cooker
+    named in Radiate's settings. `found` gives each one's key and how to make it."""
     coordinator = entry.runtime_data.coordinator
     added: set[str] = set()
 

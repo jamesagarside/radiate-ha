@@ -72,6 +72,7 @@
   "min_off_s": 600.0,
   "max_starts_per_hour": 3
  },
+ "appliances": [],
  "people": [
   {
    "id": "early_riser",

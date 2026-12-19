@@ -72,6 +72,14 @@
   "min_off_s": 600,
   "max_starts_per_hour": 3
  },
+ "appliances": [
+  {
+   "id": "range_cooker",
+   "name": "Range cooker",
+   "kind": "range_cooker",
+   "room_id": "kitchen"
+  }
+ ],
  "people": [],
  "household": null
 }

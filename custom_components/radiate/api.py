@@ -80,6 +80,10 @@ class RadiateClient:
     async def boost_store(self, minutes: int) -> None:
         await self._request("POST", "store/boost", {"minutes": minutes})
 
+    async def set_appliance(self, appliance_id: str, on: bool) -> None:
+        """Say that an oil appliance such as a range cooker was turned on or off."""
+        await self._request("POST", f"appliances/{appliance_id}", {"on": on})
+
     async def set_mode(self, mode: str) -> None:
         await self._request("POST", "mode", {"mode": mode})
 
@@ -147,6 +151,17 @@ class RadiateClient:
         if source is not None:
             body["source"] = source
         await self._request("POST", "oil-tank", body)
+
+    async def report_oil_price(
+        self, price: float | None, currency: str | None = None, source: str | None = None
+    ) -> None:
+        """What a litre of oil costs; `None` goes back to the price in Radiate's settings."""
+        body: dict[str, Any] = {"price_per_litre": price}
+        if currency is not None:
+            body["currency"] = currency
+        if source is not None:
+            body["source"] = source
+        await self._request("POST", "oil-price", body)
 
     async def report_ha_persons(self, persons: list[dict[str, str]]) -> None:
         """The `person` entities Home Assistant has, `[{"entity_id", "name"}]`.
