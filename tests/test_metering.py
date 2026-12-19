@@ -1,5 +1,7 @@
 """The burner as the relay's power metering shows it, and what metering missed."""
 
+import copy
+
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import entity_registry as er
 
@@ -47,6 +49,33 @@ async def test_no_burner_entities_without_metering(
         assert hass.states.get(entity_id) is None, entity_id
 
 
+async def test_burner_entities_appear_when_metering_does(
+    hass: HomeAssistant, aioclient_mock, house, state
+):
+    """The server meters the burner once it has seen it fire. No reload is needed."""
+    metering = copy.deepcopy(state)
+    state["boiler"]["burner"] = state["store"]["burner"] = None
+    for day in ("today", "yesterday"):
+        state["accounting"][day]["burner"]["metered"] = False
+    mock_server(aioclient_mock, house, state)
+    entry = await setup_integration(hass, house)
+    before = set(hass.states.async_entity_ids())
+    await update(hass, entry, aioclient_mock, house, metering)
+    await update(hass, entry, aioclient_mock, house, metering)
+    assert {HEATING, STORE, STARTS} <= set(hass.states.async_entity_ids()) - before
+    assert hass.states.get(HEATING).state in ("on", "off")
+
+
+async def test_a_server_without_the_burner_figures(
+    hass: HomeAssistant, aioclient_mock, house, state
+):
+    del state["accounting"]["today"]["burner"]
+    mock_server(aioclient_mock, house, state)
+    await setup_integration(hass, house)
+    assert hass.states.get("sensor.radiate_burner_hours_today") is not None
+    assert hass.states.get(STARTS) is None
+
+
 async def test_burner_starts(hass: HomeAssistant, radiate_api, house, state):
     await setup_integration(hass, house)
     burner = state["accounting"]["today"]["burner"]
@@ -64,11 +93,14 @@ async def test_burner_starts(hass: HomeAssistant, radiate_api, house, state):
 
 
 async def test_unread_time_and_metering_alerts(hass: HomeAssistant, aioclient_mock, house, state):
-    state["accounting"]["today"].update(relay_unread_s=930, unseen_s=120, partial=True)
+    state["accounting"]["today"].update(
+        relay_unread_s=930, unseen_s=120, no_heat_s=5400, partial=True
+    )
     mock_server(aioclient_mock, house, state)
     entry = await setup_integration(hass, house)
     unread = hass.states.get(UNREAD)
     assert float(unread.state) == 15.5 and unread.attributes["unit_of_measurement"] == "min"
+    assert unread.attributes["no_heat_min"] == 90.0
     assert unread.attributes["unseen_min"] == 2.0 and unread.attributes["partial"] is True
     problem = hass.states.get(PROBLEM)
     assert problem.state == "off"

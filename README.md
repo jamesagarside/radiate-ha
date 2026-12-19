@@ -57,7 +57,7 @@ For the house:
 - Hot-water burner hours today (measured) and Hot-water oil used today (estimate), where Radiate meters the burner. Total oil used today (estimate) adds heating and hot water. It needs Radiate 1.3 or later.
 - Heating burner and Hot-water burner (`binary_sensor.radiate_heating_burner`, `binary_sensor.radiate_hot_water_burner`), where Radiate meters the burner: on while the burner is lit for that circuit. Boiler firing stays on for the whole of Radiate's call for heat, while the boiler's own thermostat turns the burner off and on inside it.
 - Burner starts today (measured) (`sensor.radiate_burner_starts_today_measured`): how often the burner itself lit, for heating or hot water. Attributes split it by circuit, and give the starts in the last hour, the most in any hour, and how many were relights inside one call for heat. It needs Radiate 1.3 or later and burner metering.
-- Relay unread today (`sensor.radiate_relay_unread_today`), diagnostic, in minutes: how long Radiate ran but couldn't read the boiler relay or its power. Burner time in those minutes isn't counted. The `unseen_min` attribute is how long Radiate wasn't running, and `partial` is true when the day's totals miss too much to compare. It needs Radiate 1.3 or later.
+- Relay unread today (`sensor.radiate_relay_unread_today`), diagnostic, in minutes: how long Radiate ran but couldn't read the boiler relay or its power. Burner time in those minutes isn't counted. The `unseen_min` attribute is how long Radiate wasn't running. `no_heat_min` is the relay time Radiate left out of the oil because its no-heat alert was up, so if the radiators were hot, the alert was wrong and the oil is too low. `partial` is true when the day's totals miss too much to compare. It needs Radiate 1.3 or later.
 - Burner metering problem (`binary_sensor.radiate_burner_metering_problem`, problem class): on while Radiate has an alert about metering, with the alerts in the `messages` attribute. It needs Radiate 1.3 or later.
 - Balance score for yesterday, 0 to 100. It's higher when rooms reached their setpoints closer together.
 - Alerts: the number of current alerts, with each one's code, message and room in the `alerts` attribute.
@@ -163,7 +163,14 @@ The services are there as soon as the integration is set up. If Home Assistant i
 
 ## Report a problem
 
-Go to **Settings** > **Devices & services** > **Radiate**, select **Download diagnostics** from the menu, and attach the file to your [issue](https://github.com/jamesagarside/radiate-ha/issues). It holds the integration's settings and what the server last reported. The access token, addresses and household are left out. Your room names and entity IDs are in it, so check it before you post it.
+Go to **Settings** > **Devices & services** > **Radiate**, select **Download diagnostics** from the menu, and attach the file to your [issue](https://github.com/jamesagarside/radiate-ha/issues). It holds the integration's settings and what the server last reported. The access token, addresses, people and household are left out, and so are the MQTT topics of writes that a dry run held back.
+
+Check the file before you post it. It still shows:
+
+- the house ID, the server's version, and your room IDs and names
+- the text of alerts and reasons, which can name a device
+- the entity IDs of your outdoor temperature and oil tank sensors
+- times with your UTC offset, including when people who are away are due back
 
 ## Development
 

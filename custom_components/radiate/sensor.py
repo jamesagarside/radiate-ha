@@ -7,6 +7,7 @@ import math
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
+from functools import partial
 from typing import Any
 
 from homeassistant.components.sensor import (
@@ -29,7 +30,7 @@ from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import dt as dt_util
 
 from . import RadiateConfigEntry
-from .entity import RadiateEntity
+from .entity import RadiateEntity, add_as_reported
 from .oil_tank import has_oil_tank
 
 LITRES_PER_DAY = "L/day"
@@ -43,9 +44,8 @@ BURN_RATE_STATUS = ["waiting", "learning", "learned", "mismatch"]
 @dataclass(frozen=True, kw_only=True)
 class RadiateSensorDescription(SensorEntityDescription):
     value: Callable[[dict], Any]
-    # Whether the server reports this value: litres and kWh need a nozzle rating. Checked
-    # against the first state to decide whether to create the entity, then on every
-    # update for availability.
+    # Whether the server reports this value: litres and kWh need a nozzle rating. The entity
+    # is created once it does, and is unavailable whenever it doesn't.
     exists: Callable[[dict], bool] = lambda _: True
     attrs: Callable[[dict], dict[str, Any]] | None = None
     # A total that starts again at midnight: see RadiateDailySensor.
@@ -54,6 +54,13 @@ class RadiateSensorDescription(SensorEntityDescription):
 
 def accounting(state: dict, day: str) -> dict:
     return (state.get("accounting") or {}).get(day) or {}
+
+
+def counted_day(figures: dict) -> int | None:
+    """The day these figures are for (`date.toordinal`). None for no day: a server with no
+    saved state reports day 0 until its first tick."""
+    day = figures.get("day")
+    return day if isinstance(day, int) and day >= 1 else None
 
 
 def _has_today_value(key: str) -> Callable[[dict], bool]:
@@ -357,7 +364,7 @@ HOUSE_SENSORS = (
         translation_key="burner_starts_today",
         state_class=SensorStateClass.TOTAL,
         daily=True,
-        exists=lambda s: metered(s) and "starts" in accounting(s, "today")["burner"],
+        exists=lambda s: metered(s) and "starts" in (accounting(s, "today").get("burner") or {}),
         value=lambda s: _burner_today(s, "starts"),
         attrs=_burner_starts_attrs,
     ),
@@ -375,6 +382,7 @@ HOUSE_SENSORS = (
         value=lambda s: _minutes(accounting(s, "today").get("relay_unread_s")),
         attrs=lambda s: {
             "unseen_min": _minutes(accounting(s, "today").get("unseen_s")),
+            "no_heat_min": _minutes(accounting(s, "today").get("no_heat_s")),
             "partial": accounting(s, "today").get("partial"),
         },
     ),
@@ -549,11 +557,16 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data.coordinator
-    entities: list[SensorEntity] = [
-        (RadiateDailySensor if d.daily else RadiateHouseSensor)(coordinator, d)
-        for d in HOUSE_SENSORS
-        if d.exists(coordinator.data)
-    ]
+    add_as_reported(
+        entry,
+        async_add_entities,
+        lambda state: {
+            d.key: partial(RadiateDailySensor if d.daily else RadiateHouseSensor, coordinator, d)
+            for d in HOUSE_SENSORS
+            if d.exists(state)
+        },
+    )
+    entities: list[SensorEntity] = []
     if has_oil_tank(entry, coordinator.data):
         entities.extend(
             RadiateHouseSensor(coordinator, d) for d in TANK_SENSORS if d.exists(coordinator.data)
@@ -626,12 +639,13 @@ class RadiateDailySensor(RadiateHouseSensor):
         self._closing: dict | None = None  # the closed day's figures, while writing them
 
     async def async_added_to_hass(self) -> None:
-        await super().async_added_to_hass()
+        # Before `super()` subscribes to updates, so none is handled with the day unknown.
         if (last := await self._last_recorded()) is not None:
             reset = dt_util.parse_datetime(last.attributes.get("last_reset") or "")
             self._day = dt_util.as_local(reset or last.last_updated).toordinal()
             if reset is None:
                 self._unmarked = self._day
+        await super().async_added_to_hass()
 
     async def _last_recorded(self) -> State | None:
         """The last figure Home Assistant recorded, or None without one (or a recorder)."""
@@ -659,14 +673,14 @@ class RadiateDailySensor(RadiateHouseSensor):
         write comes through here, including the first after a restart."""
         if self.coordinator.last_update_success:
             data = self.coordinator.data
-            today, closed = accounting(data, "today").get("day"), accounting(data, "yesterday")
-            day = closed.get("day")
+            closed = accounting(data, "yesterday")
+            today, day = counted_day(accounting(data, "today")), counted_day(closed)
             if None not in (self._day, today, day) and self._day <= day < today:
                 self._closing = {**data, "accounting": {"today": closed}}
                 if self.native_value is not None:
                     super()._async_write_ha_state()
                 self._closing = None
-            self._day = today
+            self._day = today or self._day
         super()._async_write_ha_state()
 
     @property
@@ -674,9 +688,16 @@ class RadiateDailySensor(RadiateHouseSensor):
         return self._closing or self.coordinator.data
 
     @property
+    def native_value(self) -> Any:
+        """Unknown without a day: its zeros would be taken off the sum."""
+        if counted_day(accounting(self.figures, "today")) is None:
+            return None
+        return super().native_value
+
+    @property
     def last_reset(self) -> datetime | None:
         """Local midnight of the day the server is counting (`date.toordinal`)."""
-        day = accounting(self.figures, "today").get("day")
+        day = counted_day(accounting(self.figures, "today"))
         if day is None or day == self._unmarked:
             return None
         return dt_util.start_of_local_day(date.fromordinal(day))

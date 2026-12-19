@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+from homeassistant.core import callback
 from homeassistant.helpers.device_registry import DeviceInfo
+from homeassistant.helpers.entity import Entity
+from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .const import DOMAIN
@@ -18,6 +23,27 @@ def house_device(coordinator: RadiateCoordinator) -> DeviceInfo:
         model=f"Radiate ({house.get('driver', 'server')})",
         sw_version=house.get("version"),
     )
+
+
+def add_as_reported(
+    entry,
+    async_add_entities: AddConfigEntryEntitiesCallback,
+    found: Callable[[dict], dict[str, Callable[[], Entity]]],
+) -> None:
+    """Add entities now and as the server comes to report them, such as the burner's once
+    it is metered. `found` gives each one's key and how to make it."""
+    coordinator = entry.runtime_data.coordinator
+    added: set[str] = set()
+
+    @callback
+    def add() -> None:
+        new = {k: make for k, make in found(coordinator.data).items() if k not in added}
+        added.update(new)
+        if new:
+            async_add_entities([make() for make in new.values()])
+
+    add()
+    entry.async_on_unload(coordinator.async_add_listener(add))
 
 
 class RadiateEntity(CoordinatorEntity[RadiateCoordinator]):

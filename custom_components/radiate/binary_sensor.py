@@ -3,6 +3,7 @@ detected fire and stuck valves."""
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Any
 
 from homeassistant.components.binary_sensor import BinarySensorDeviceClass, BinarySensorEntity
@@ -11,7 +12,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import RadiateConfigEntry
-from .entity import RadiateEntity
+from .entity import RadiateEntity, add_as_reported
 from .oil_tank import has_oil_tank
 from .presence import away_entities
 from .sensor import accounting, metered
@@ -30,11 +31,15 @@ async def async_setup_entry(
         for cls in (Store, StoreBoost)
         if isinstance(store, dict) and cls.FIELD in store
     ]
-    entities += [
-        Burner(coordinator, key, part)
-        for key, part in (("heating_burner", "boiler"), ("store_burner", "store"))
-        if metered(coordinator.data) and "burner" in (coordinator.data.get(part) or {})
-    ]
+    add_as_reported(
+        entry,
+        async_add_entities,
+        lambda state: {
+            key: partial(Burner, coordinator, key, part)
+            for key, part in (("heating_burner", "boiler"), ("store_burner", "store"))
+            if metered(state) and "burner" in (state.get(part) or {})
+        },
+    )
     if "relay_unread_s" in accounting(coordinator.data, "today"):
         entities.append(MeteringProblem(coordinator))
     if has_oil_tank(entry, coordinator.data):

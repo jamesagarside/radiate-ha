@@ -5,6 +5,7 @@ compile every five minutes of it, and checks that the sum equals what the server
 """
 
 import copy
+import logging
 from datetime import date, datetime, timedelta
 
 import pytest
@@ -18,6 +19,8 @@ from pytest_homeassistant.components.recorder.common import (
     async_wait_recording_done,
     do_adhoc_statistics,
 )
+
+from custom_components.radiate.sensor import RadiateDailySensor
 
 from .conftest import mock_server, setup_integration
 
@@ -73,7 +76,18 @@ class House:
     async def reads(self, day: date, clock: str, value: float, closed=None) -> None:
         """Home Assistant polls the server. `closed`: the last finished day and its total."""
         self.move(day, clock)
-        state = self.state(day, value, closed)
+        await self._poll(self.state(day, value, closed))
+
+    async def reads_before_the_first_tick(self, day: date, clock: str) -> None:
+        """A server with no saved state reports day 0 until its first tick, and nothing
+        metered or closed."""
+        self.move(day, clock)
+        state = self.state(day, 0.0, None)
+        state["accounting"]["today"]["day"] = 0
+        state["accounting"]["today"]["burner"]["metered"] = False
+        await self._poll(state)
+
+    async def _poll(self, state: dict) -> None:
         if self.entry is None:
             mock_server(self.mock, self.house, state)
             self.entry = await setup_integration(self.hass, self.house)
@@ -194,6 +208,58 @@ async def test_an_outage_over_two_midnights_counts_the_day_between(server):
     await server.server_down(MONDAY, "23:01")
     await server.reads(WEDNESDAY, "01:00", 0.3, closed=(TUESDAY, 8.0))
     await server.check(8.0 + 0.3)
+
+
+def errors(caplog) -> list[str]:
+    records = caplog.get_records("setup") + caplog.get_records("call")
+    return [r.getMessage() for r in records if r.levelno >= logging.ERROR]
+
+
+async def test_set_up_before_the_servers_first_tick(server, caplog):
+    await server.reads_before_the_first_tick(MONDAY, "08:00")
+    early = server.hass.states.get(OIL)
+    assert early.state == "unknown" and "last_reset" not in early.attributes
+    await server.reads(MONDAY, "08:01", 1.0)
+    for entity_id in DAILY:  # the metered ones too, which the server only now reports
+        state = server.hass.states.get(entity_id)
+        assert float(state.state) == 1.0, entity_id
+        assert state.attributes["last_reset"] == "2026-12-14T00:00:00+00:00", entity_id
+    await server.reads(MONDAY, "09:00", 2.0)
+    await server.check(2.0 - 1.0)
+    assert errors(caplog) == []
+
+
+async def test_no_day_on_a_later_poll(server, caplog):
+    """Nothing is counted or lost, on the same day or across midnight."""
+    await server.reads(MONDAY, "09:00", 9.0)
+    await server.reads_before_the_first_tick(MONDAY, "09:10")
+    assert server.hass.states.get(OIL).state == "unknown"
+    await server.reads(MONDAY, "09:11", 10.0)
+    await server.reads_before_the_first_tick(TUESDAY, "00:05")
+    await server.reads(TUESDAY, "00:06", 0.1, closed=(MONDAY, 10.5))
+    await server.reads(TUESDAY, "01:00", 0.6, closed=(MONDAY, 10.5))
+    await server.check(10.5 - 9.0 + 0.6)
+    assert errors(caplog) == []
+
+
+async def test_a_refresh_while_looking_up_the_last_figure(server, monkeypatch):
+    """Set up just before midnight, with the first reading after it arriving during the
+    look-up: yesterday still counts once."""
+    await server.reads(MONDAY, "23:00", 10.0)
+    await server.home_assistant_stops(MONDAY, "23:01")
+    look_up = RadiateDailySensor._last_recorded
+
+    async def slow_look_up(self):
+        found = await look_up(self)
+        state = server.state(TUESDAY, 0.1, (MONDAY, 10.5))
+        state["rooms_by_id"] = {r["id"]: r for r in state["rooms"]}
+        self.coordinator.async_set_updated_data(state)
+        return found
+
+    monkeypatch.setattr(RadiateDailySensor, "_last_recorded", slow_look_up)
+    await server.reads(MONDAY, "23:59", 10.2)
+    await server.reads(TUESDAY, "00:10", 0.2, closed=(MONDAY, 10.5))
+    await server.check(10.5 - 10.0 + 0.2)
 
 
 def recorded_by_1_2(server, day: date, clock: str, value: float) -> None:
