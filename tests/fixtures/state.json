@@ -30,13 +30,13 @@
   "reserve_litres": 0.0,
   "level_litres": 1033,
   "reading_litres": 1032,
-  "measured_at": "2026-12-19T13:49+00:00",
+  "measured_at": "2026-12-19T14:09+00:00",
   "age_s": 1800,
   "stale": false,
   "stuck": false,
   "readings": 3,
   "noisy_readings": 1,
-  "measured_since": "2026-12-19T12:49+00:00",
+  "measured_since": "2026-12-19T13:09+00:00",
   "measured_use": {
    "status": "waiting",
    "litres_per_day": null,
@@ -70,7 +70,8 @@
    "other_recent_litres_per_day": null,
    "other_usual_litres_per_day": null,
    "other_most_litres_per_day": null,
-   "other_up": null
+   "other_up": null,
+   "other_rated_litres_per_day": 5.6
   },
   "mismatch": null,
   "burn_rate": {
@@ -96,7 +97,9 @@
    "per_litre": 1.08,
    "currency": "GBP",
    "source": "home_assistant",
-   "at": "2026-12-19T14:19+00:00"
+   "at": "2026-12-19T14:39+00:00",
+   "stale": false,
+   "unlikely": false
   },
   "appliances": [
    {
@@ -174,6 +177,7 @@
   },
   "yesterday": {
    "day": 739923,
+   "currency": "GBP",
    "boiler": {
     "litres": 3.95,
     "cost": 4.27,
@@ -205,6 +209,8 @@
    "from": "2026-11-01",
    "days": 2,
    "days_missing": 1,
+   "currency": "GBP",
+   "cost_from": null,
    "boiler": {
     "litres": 8.89,
     "cost": 9.6,
@@ -231,7 +237,8 @@
     "cost": 23.34,
     "kwh": 157.2
    }
-  }
+  },
+  "last_month": null
  },
  "boiler": {
   "state": "firing",

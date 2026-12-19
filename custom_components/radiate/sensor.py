@@ -171,7 +171,8 @@ def _burn_rate_attrs(state: dict) -> dict[str, Any]:
 
 
 def _oil(state: dict, period: str) -> dict:
-    """What burned oil and what it cost, `today` or this `month` (Radiate 1.3 and later)."""
+    """What burned oil and what it cost in a period, such as `today` or this `month`
+    (Radiate 1.3 and later)."""
     return (state.get("oil") or {}).get(period) or {}
 
 
@@ -724,7 +725,7 @@ def _oil_sensors(coordinator, state: dict) -> dict[str, Callable[[], SensorEntit
         for d in appliance_sensors(a["id"]):
             if d.exists(state):
                 key = f"{d.key}_{a['id']}"
-                found[key] = partial(kind(d), coordinator, d, key, {"appliance": a["name"]})
+                found[key] = partial(kind(d), coordinator, d, key, a)
     return found
 
 
@@ -748,12 +749,13 @@ class RadiateHouseSensor(RadiateEntity, SensorEntity):
         coordinator,
         description: RadiateSensorDescription,
         key: str | None = None,
-        placeholders: dict[str, str] | None = None,
+        of: dict | None = None,
     ) -> None:
         super().__init__(coordinator, key or description.key)
         self.entity_description = description
-        if placeholders:
-            self._attr_translation_placeholders = placeholders
+        if of is not None:  # an appliance
+            self._appliance_id = of["id"]
+            self._attr_translation_placeholders = {"appliance": of["name"]}
 
     @property
     def native_unit_of_measurement(self) -> str | None:
@@ -780,34 +782,40 @@ class RadiateHouseSensor(RadiateEntity, SensorEntity):
         return attrs(self.figures) if attrs else None
 
 
-class RadiateDailySensor(RadiateHouseSensor):
-    """A total the server starts again at midnight, written so that the sum Home Assistant
-    keeps of it equals what the server counted.
+class RadiatePeriodSensor(RadiateHouseSensor):
+    """A total the server starts again each day or month, written so that the sum Home
+    Assistant keeps of it equals what the server counted.
 
     Home Assistant adds up the changes between the states it has and starts again at a new
-    `last_reset`. So on the first reading of a new day it is first given the last day's
+    `last_reset`. So on the first reading of a new period it is first given the last one's
     closing total, which holds what was counted after its last reading: 30 seconds of it on
-    a normal night, hours after an outage. The recorder says which day that reading was
+    a normal night, hours after an outage. The recorder says which period that reading was
     from, as Home Assistant may have been restarted since.
 
-    An existing sensor that gains a `last_reset` partway through a day would have that day's
-    total added again, so a day recorded without one (by 1.2.0 and earlier) is finished
-    without one.
+    A period goes by its first day (`date.toordinal`).
     """
 
     def __init__(self, *args: Any) -> None:
         super().__init__(*args)
-        self._day: int | None = None  # the day of the last figure Home Assistant has
-        self._unmarked: int | None = None  # the day to finish without a `last_reset`
-        self._closing: dict | None = None  # the closed day's figures, while writing them
+        self._period: int | None = None  # the period of the last figure Home Assistant has
+        self._unmarked: int | None = None  # the period to finish without a `last_reset`
+        self._closing: dict | None = None  # the closed period's figures, while writing them
+
+    def _counted(self, state: dict) -> int | None:
+        """The period the figures in `state` are for, or None for none."""
+        raise NotImplementedError
+
+    def _closed(self, state: dict) -> dict | None:
+        """`state` with the last closed period's figures in place of the open one's."""
+        raise NotImplementedError
 
     async def async_added_to_hass(self) -> None:
-        # Before `super()` subscribes to updates, so none is handled with the day unknown.
+        # Before `super()` subscribes to updates, so none is handled with the period unknown.
         if (last := await self._last_recorded()) is not None:
             reset = dt_util.parse_datetime(last.attributes.get("last_reset") or "")
-            self._day = dt_util.as_local(reset or last.last_updated).toordinal()
+            self._period = dt_util.as_local(reset or last.last_updated).toordinal()
             if reset is None:
-                self._unmarked = self._day
+                self._unmarked = self._period
         await super().async_added_to_hass()
 
     async def _last_recorded(self) -> State | None:
@@ -832,22 +840,18 @@ class RadiateDailySensor(RadiateHouseSensor):
 
     @callback
     def _async_write_ha_state(self) -> None:
-        """On a new day, write the last closed day's total before today's figure. Every
+        """In a new period, write the last closed one's total before the first figure. Every
         write comes through here, including the first after a restart."""
         if self.coordinator.last_update_success:
             data = self.coordinator.data
-            closed = accounting(data, "yesterday")
-            today, day = counted_day(accounting(data, "today")), counted_day(closed)
-            if None not in (self._day, today, day) and self._day <= day < today:
-                self._closing = {**data, "accounting": {"today": closed}}
-                if oil := data.get("oil"):
-                    last = oil.get("yesterday") or {}
-                    last = last if last.get("day") == day else None
-                    self._closing["oil"] = {**oil, "today": last}
+            now, closed = self._counted(data), self._closed(data)
+            ended = self._counted(closed) if closed is not None else None
+            if None not in (self._period, now, ended) and self._period <= ended < now:
+                self._closing = closed
                 if self.native_value is not None:
                     super()._async_write_ha_state()
                 self._closing = None
-            self._day = today or self._day
+            self._period = now or self._period
         super()._async_write_ha_state()
 
     @property
@@ -856,28 +860,59 @@ class RadiateDailySensor(RadiateHouseSensor):
 
     @property
     def native_value(self) -> Any:
-        """Unknown without a day: its zeros would be taken off the sum."""
-        if counted_day(accounting(self.figures, "today")) is None:
-            return None
-        return super().native_value
+        """Unknown without a period: its zeros would be taken off the sum."""
+        return None if self._counted(self.figures) is None else super().native_value
 
     @property
     def last_reset(self) -> datetime | None:
-        """Local midnight of the day the server is counting (`date.toordinal`)."""
-        day = counted_day(accounting(self.figures, "today"))
-        if day is None or day == self._unmarked:
+        """Local midnight at the start of the period the server is counting."""
+        period = self._counted(self.figures)
+        if period is None or period == self._unmarked:
             return None
-        return dt_util.start_of_local_day(date.fromordinal(day))
+        return dt_util.start_of_local_day(date.fromordinal(period))
 
 
-class RadiateMonthSensor(RadiateHouseSensor):
-    """A total the server starts again on the 1st. It can also go down a little, as the tank
-    shows more about the days behind it."""
+class RadiateDailySensor(RadiatePeriodSensor):
+    """A total that starts again at midnight.
 
-    @property
-    def last_reset(self) -> datetime | None:
-        first = dt_util.parse_date(_oil(self.figures, "month").get("from") or "")
-        return dt_util.start_of_local_day(first) if first else None
+    An existing sensor that gains a `last_reset` partway through a day would have that day's
+    total added again, so a day recorded without one (by 1.2.0 and earlier) is finished
+    without one.
+    """
+
+    def _counted(self, state: dict) -> int | None:
+        return counted_day(accounting(state, "today"))
+
+    def _closed(self, state: dict) -> dict | None:
+        day = accounting(state, "yesterday")
+        closed = {**state, "accounting": {"today": day}}
+        if oil := state.get("oil"):
+            last = oil.get("yesterday") or {}
+            same = last.get("day") == day.get("day") and _same_money(state, last)
+            closed["oil"] = {**oil, "today": last if same else None}
+        return closed
+
+
+class RadiateMonthSensor(RadiatePeriodSensor):
+    """A total that starts again on the 1st. It can also go down a little, as the tank shows
+    more about the days behind it. A cost starts again on the day the currency changes."""
+
+    def _counted(self, state: dict) -> int | None:
+        month = _oil(state, "month")
+        first = dt_util.parse_date(month.get("cost_from") or month.get("from") or "")
+        return first.toordinal() if first else None
+
+    def _closed(self, state: dict) -> dict | None:
+        last = _oil(state, "last_month")  # from servers that report it
+        if not last or not _same_money(state, last):
+            return None
+        return {**state, "oil": {**state["oil"], "month": last}}
+
+
+def _same_money(state: dict, closed: dict) -> bool:
+    """A closed period's costs are in the currency the sensors are in now."""
+    currency = closed.get("currency")
+    return currency is None or currency == _price(state).get("currency")
 
 
 def _is_number(state: str) -> bool:
