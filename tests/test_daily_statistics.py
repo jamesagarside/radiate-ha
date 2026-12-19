@@ -59,6 +59,7 @@ class House:
         self.template = state
         self.entry = None
         self.start: datetime | None = None
+        self.played: set[datetime] = set()  # when each day with something recorded began
 
     def state(self, day: date, value: float, closed: tuple[date, float] | None) -> dict:
         """The server's state with every daily total at `value`. Minutes are sent in seconds."""
@@ -86,6 +87,7 @@ class House:
         )
         self.clock.move_to(dt_util.as_utc(now))
         self.start = self.start or dt_util.utcnow()
+        self.played.add(dt_util.as_utc(dt_util.start_of_local_day(day)))
 
     async def reads(self, day: date, clock: str, value: float, closed=None) -> None:
         """Home Assistant polls the server. `closed`: the last finished day and its total."""
@@ -122,12 +124,14 @@ class House:
         await async_wait_recording_done(self.hass)
 
     async def compile(self) -> None:
-        """Compile every five minutes since the start, as the recorder would have."""
+        """Compile every five minutes since the start, as the recorder would have. Not those of
+        days with nothing recorded, which would only take time."""
         at = self.start.replace(minute=0, second=0, microsecond=0)
         end = dt_util.utcnow()
         self.clock.move_to(end.replace(minute=59) + timedelta(hours=1))
         while at <= end + timedelta(hours=1):
-            do_adhoc_statistics(self.hass, start=at)
+            if any(timedelta(0) <= at - day < timedelta(hours=25) for day in self.played):
+                do_adhoc_statistics(self.hass, start=at)
             at += timedelta(minutes=5)
         await async_wait_recording_done(self.hass)
 
@@ -325,19 +329,29 @@ class Month:
         self.server, self.oil = server, server.template["oil"]
 
     async def reads(
-        self, day: date, clock: str, cost: float, closed: float | None = None, **month
+        self,
+        day: date,
+        clock: str,
+        cost: float,
+        closed: float | None = None,
+        at: date | None = None,
+        last: object = None,
+        **month,
     ) -> None:
+        """The server counts `cost` on `day`, or it says it is `day` when it is `at`. `last`
+        is what it sends for the last month in place of a good one with the cost `closed`."""
         for period in ("today", "yesterday"):
             self.oil[period]["day"] = day.toordinal()
         self.oil["month"].update({"from": day.replace(day=1).isoformat(), **month})
         self.oil["month"]["tank"]["cost"] = cost
-        self.oil["last_month"] = None
+        self.oil["last_month"] = last
         if closed is not None:
             before = (day.replace(day=1) - timedelta(days=1)).replace(day=1)
             last = copy.deepcopy({**self.oil["month"], "from": before.isoformat()})
             last["tank"]["cost"] = closed
             self.oil["last_month"] = last
-        await self.server.reads(day, clock, 1.0)
+        self.server.move(at or day, clock)
+        await self.server._poll(self.server.state(day, 1.0, None))
 
     async def sum(self) -> float:
         await self.server.compile()
@@ -431,3 +445,96 @@ async def test_a_months_cost_starts_again_when_the_currency_changes(server):
     state = server.hass.states.get(MONTH)
     assert state.attributes["last_reset"] == "2026-12-14T00:00:00+00:00"
     assert await month.sum() == pytest.approx(3.0)
+
+
+async def test_an_outage_of_more_than_a_month_keeps_the_last_closed_month(server):
+    """Home Assistant is off from 30 November to 5 January. The server has December's total.
+    What was used on 30 November after the last reading is lost."""
+    month = Month(server)
+    november, january = date(2026, 11, 30), date(2027, 1, 5)
+    await month.reads(november, "22:00", 100.0)
+    await month.reads(november, "23:00", 101.0)
+    await server.home_assistant_stops(november, "23:01")
+    await month.reads(january, "09:00", 20.0, closed=250.0)
+    await month.reads(january, "10:00", 21.0, closed=250.0)
+    assert await month.sum() == pytest.approx(1.0 + 250.0 + 21.0)
+
+
+@pytest.mark.parametrize("restart", [False, True])
+@pytest.mark.parametrize("home_assistant_too", [False, True])
+async def test_a_clock_set_back_over_the_end_of_a_month_adds_no_month_twice(
+    server, home_assistant_too, restart
+):
+    """The server's clock goes back to December for an hour, with Home Assistant's or not."""
+    month = Month(server)
+    await month.reads(FIRST, "09:00", 5.0, closed=250.0)
+    await month.reads(FIRST, "10:00", 5.5, closed=250.0)
+    if restart:
+        await server.home_assistant_stops(FIRST, "10:01")
+    for clock, cost in (("10:30", 249.0), ("11:00", 249.5)):
+        if home_assistant_too:
+            await month.reads(LAST, clock, cost)
+        else:
+            await month.reads(LAST, clock, cost, at=FIRST)
+        assert server.hass.states.get(MONTH).state == "unknown"
+    await month.reads(FIRST, "12:00", 6.0, closed=250.0)
+    await month.reads(FIRST, "13:00", 6.5, closed=250.0)
+    assert server.hass.states.get(MONTH).state == "6.5"
+    assert await month.sum() == pytest.approx(6.5 - 5.0)
+
+
+async def test_a_day_the_server_goes_back_to_is_not_added_twice(server):
+    await server.reads(TUESDAY, "09:00", 1.0, closed=(MONDAY, 10.0))
+    await server.reads(MONDAY, "23:00", 9.8)
+    assert server.hass.states.get(OIL).state == "unknown"
+    await server.reads(TUESDAY, "10:00", 1.4, closed=(MONDAY, 10.0))
+    await server.check(1.4 - 1.0)
+
+
+async def test_a_server_clock_far_ahead_is_not_followed(server):
+    """It would hold every month until then back, or add this one again."""
+    month = Month(server)
+    await month.reads(MONDAY, "09:00", 100.0)
+    await month.reads(date(2030, 5, 1), "09:30", 0.0, at=MONDAY, closed=100.0)
+    assert server.hass.states.get(MONTH).state == "unknown"
+    await month.reads(MONDAY, "10:00", 100.6)
+    assert await month.sum() == pytest.approx(0.6)
+
+
+async def test_a_month_recorded_by_a_clock_far_ahead_holds_nothing_back(server):
+    month = Month(server)
+    await month.reads(date(2026, 12, 14), "09:00", 100.0)
+    await month.reads(date(2026, 8, 3), "10:00", 40.0)
+    assert server.hass.states.get(MONTH).state == "40.0"
+
+
+@pytest.mark.parametrize(
+    "last",
+    [
+        "December", ["x"], 7, {"from": 5}, {"from": "2026-13-45"}, {"from": "2026-12-01"},
+        {"from": "2026-12-01", "tank": "x", "boiler": {"cost": 1.0, "heating": "x"}, "appliances": []},
+        {"from": "2026-12-01", "tank": {"cost": "x"}, "boiler": {"cost": None}},
+        {"from": "2026-12-01", "cost_from": 12, "tank": {"cost": 9.0}},
+        {"from": "2026-12-01", "currency": {}, "tank": {"cost": 9.0}},
+    ],
+)  # fmt: skip
+async def test_a_last_month_that_cannot_be_read_is_left_out(server, last, caplog):
+    """And nothing raises, in this sensor or the other cost ones."""
+    month = Month(server)
+    await month.reads(LAST, "23:00", 250.0)
+    seen = []
+    server.hass.bus.async_listen("state_changed", lambda e: seen.append(e.data))
+    await month.reads(FIRST, "00:00", 0.1, last=last)
+    assert [e["new_state"].state for e in seen if e["entity_id"] == MONTH] == ["0.1"]
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+
+
+@pytest.mark.parametrize("cost_from", [12, "2026-02-31", "soon", {}])
+async def test_a_first_day_that_cannot_be_read_gives_no_figure(server, cost_from, caplog):
+    month = Month(server)
+    await month.reads(MONDAY, "09:00", 100.0)
+    await month.reads(MONDAY, "10:00", 101.0, cost_from=cost_from)
+    assert server.hass.states.get(MONTH).state == "unknown"
+    await month.reads(MONDAY, "11:00", 102.0, cost_from=None)
+    assert server.hass.states.get(MONTH).state == "102.0"
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
