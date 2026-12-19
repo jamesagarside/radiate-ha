@@ -2,6 +2,7 @@
 
 import copy
 import json
+from datetime import date
 from pathlib import Path
 
 import pytest
@@ -10,6 +11,7 @@ from homeassistant.const import STATE_OFF, STATE_ON, STATE_UNAVAILABLE
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.util import dt as dt_util
 from homeassistant.util import slugify
 from homeassistant.util.yaml import load_yaml
 
@@ -104,7 +106,32 @@ async def test_hot_water_and_total_oil(hass: HomeAssistant, aioclient_mock, hous
         sensor = hass.states.get(f"sensor.radiate_{entity}")
         assert float(sensor.state) == value, entity
         assert sensor.attributes["unit_of_measurement"] == unit
-        assert sensor.attributes["state_class"] == SensorStateClass.TOTAL_INCREASING
+        if entity == "oil_used_today":
+            assert sensor.attributes["state_class"] == SensorStateClass.TOTAL_INCREASING
+            continue
+        assert sensor.attributes["state_class"] == SensorStateClass.TOTAL
+        midnight = dt_util.start_of_local_day(date.fromordinal(today["day"]))
+        assert sensor.attributes["last_reset"] == midnight.isoformat()
+
+
+async def test_daily_totals_reset_with_the_servers_day(
+    hass: HomeAssistant, aioclient_mock, house, state
+):
+    """A figure that goes back a little on the same day is not a new day."""
+    mock_server(aioclient_mock, house, state)
+    entry = await setup_integration(hass, house)
+    name = "sensor.radiate_total_oil_used_today_estimate"
+    first = hass.states.get(name).attributes["last_reset"]
+    lower = copy.deepcopy(state)
+    lower["accounting"]["today"]["litres_total"] = 0.4
+    entry.runtime_data.coordinator.async_set_updated_data(lower)
+    await hass.async_block_till_done()
+    assert hass.states.get(name).state == "0.4"
+    assert hass.states.get(name).attributes["last_reset"] == first
+    lower["accounting"]["today"]["day"] += 1
+    entry.runtime_data.coordinator.async_set_updated_data(copy.deepcopy(lower))
+    await hass.async_block_till_done()
+    assert hass.states.get(name).attributes["last_reset"] > first
 
 
 async def test_no_hot_water_sensors_without_burner_metering(

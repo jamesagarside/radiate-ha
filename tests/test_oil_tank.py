@@ -202,6 +202,30 @@ async def test_burn_rate_status(
     assert hass.states.get("sensor.radiate_burn_rate_status").state == expected
 
 
+async def test_the_heartbeat_believes_a_steady_level_for_three_weeks(
+    hass: HomeAssistant, radiate_api, house, freezer
+):
+    tank(hass, "1034")
+    reported = hass.states.get(TANK).last_reported
+    await setup_with(hass, house, {CONF_OIL_TANK: TANK})
+    for days, believed in ((11, True), (20, True), (22, False)):
+        freezer.move_to(reported + timedelta(days=days))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+        measured = dt_util.parse_datetime(tank_posts(radiate_api)[-1]["measured_at"])
+        assert measured == (dt_util.utcnow() if believed else reported), days
+
+
+async def test_no_level_yet_is_not_a_stale_reading(
+    hass: HomeAssistant, aioclient_mock, house, state
+):
+    state = copy.deepcopy(state)
+    state["oil_tank"].update(level_litres=None, stale=True)
+    mock_server(aioclient_mock, house, state)
+    await setup_integration(hass, house)
+    assert hass.states.get(STALE).state == "unknown"
+
+
 @pytest.mark.parametrize("stale", [False, True])
 async def test_a_stale_reading_is_a_problem(
     hass: HomeAssistant, aioclient_mock, house, state, stale

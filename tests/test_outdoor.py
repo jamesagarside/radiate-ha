@@ -121,6 +121,21 @@ async def test_heartbeat_every_15_minutes_is_measured_now(hass: HomeAssistant, r
     assert len(outdoor_posts(radiate_api)) == 2
 
 
+async def test_the_heartbeat_believes_a_steady_temperature_for_12_hours(
+    hass: HomeAssistant, radiate_api, house, freezer
+):
+    # A dead sensor that Home Assistant still shows: the server has to see it go stale.
+    garden(hass, "11.0")
+    reported = hass.states.get(GARDEN).last_reported
+    await setup_with(hass, house, {CONF_OUTDOOR: GARDEN})
+    for hours, believed in ((6, True), (11.5, True), (12.5, False), (48, False)):
+        freezer.move_to(reported + timedelta(hours=hours))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+        measured = dt_util.parse_datetime(outdoor_posts(radiate_api)[-1]["measured_at"])
+        assert measured == (dt_util.utcnow() if believed else reported), hours
+
+
 async def test_cleared_option_forgets_a_reading_an_entity_posted(
     hass: HomeAssistant, aioclient_mock, house, state
 ):

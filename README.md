@@ -83,7 +83,7 @@ house:
   outdoor_source: home_assistant
 ```
 
-For a weather entity the integration reads its `temperature` attribute, and for a sensor its state, converted to °C. It sends the reading when it changes and again every 15 minutes, and a repeat counts as a new reading, so a steady temperature doesn't go stale. `unknown` and `unavailable` aren't sent. Use an entity that becomes unavailable when its sensor stops, or Radiate keeps getting the last value. Radiate ignores a reading older than `house.outdoor_stale_after_min` (3 hours by default) and then assumes 5 °C, as it does with no outdoor sensor, and shows the alert `outdoor.stale`. If you clear the entity, the integration tells Radiate to forget its last reading.
+For a weather entity the integration reads its `temperature` attribute, and for a sensor its state, converted to °C. It sends the reading when it changes and again every 15 minutes, and a repeat counts as a new reading, so a steady temperature doesn't go stale. `unknown` and `unavailable` aren't sent. Use an entity that becomes unavailable when its sensor stops. If it keeps its last value instead, the integration stops counting repeats as new once the entity hasn't reported for 12 hours. Radiate ignores a reading older than `house.outdoor_stale_after_min` (3 hours by default) and then assumes 5 °C, as it does with no outdoor sensor, and shows the alert `outdoor.stale`. If you clear the entity, the integration tells Radiate to forget its last reading.
 
 The Outdoor temperature sensor (`sensor.radiate_outdoor_temperature`) shows the temperature Radiate is using, whichever source it came from.
 
@@ -91,27 +91,27 @@ The Outdoor temperature sensor (`sensor.radiate_outdoor_temperature`) shows the 
 
 If Home Assistant has a sensor for the oil left in your tank, Radiate 1.1 or later can use it. Go to **Settings** > **Devices & services** > **Radiate** > **Configure**, and pick it under **Oil tank level**. It's empty by default, so nothing is sent. The sensor needs a volume device class; any volume unit is converted to litres.
 
-The integration sends the level when it changes and again every 15 minutes, and a repeat of the same level counts as a new reading. `unknown` and `unavailable` aren't sent, so use a sensor that becomes unavailable when its sender stops. For an MQTT sensor, set `expire_after`. Radiate only takes live readings: it never reads the sensor's history, so there is no tank history from before you picked it.
+The integration sends the level when it changes and again every 15 minutes, and a repeat of the same level counts as a new reading. `unknown` and `unavailable` aren't sent, so use a sensor that becomes unavailable when its sender stops. For an MQTT sensor, set `expire_after`. Otherwise a stopped sender looks like a steady level until the entity hasn't reported for 21 days. That's long because a sender that shows whole centimetres can take 11 days to move at 2 litres a day. Radiate only takes live readings: it never reads the sensor's history, so there is no tank history from before you picked it.
 
 These sensors appear once you pick an entity. Those marked 1.3 need Radiate 1.3 or later.
 
 | Sensor | What it shows |
 |---|---|
 | Oil left (`sensor.radiate_oil_left`) | Litres, worked out from the last 24 hours of readings, so one wild reading doesn't move it. Attributes give the latest reading, how many readings there are and how many were noisy, and `measured_since` |
-| Oil used per day (measured) (`sensor.radiate_oil_used_per_day_measured`), 1.3 | Litres a day from the fall in tank level, whatever uses the oil. `low` and `high` give the range, which narrows as the level falls. `status` is `waiting`, `provisional` or `measured` |
+| Oil used per day (measured) (`sensor.radiate_oil_used_per_day_measured`), 1.3 | Litres a day from the fall in tank level, whatever uses the oil. `low` and `high` give the range, which narrows with more days. `status` is `waiting`, `provisional` or `measured`. `trend` is `up` or `down` when the last days differ from the last 28, and `carried` is true while the rate comes from earlier days |
 | Boiler oil per day (estimate) (`sensor.radiate_boiler_oil_per_day_estimate`), 1.3 | The boiler's part of that, from its metered burner hours and the burn rate |
-| Other oil per day (estimate) (`sensor.radiate_other_oil_per_day_estimate`), 1.3 | The rest: another appliance on the same tank, such as a range cooker, or a leak |
+| Other oil per day (estimate) (`sensor.radiate_other_oil_per_day_estimate`), 1.3 | The rest: another appliance on the same tank, such as a range cooker, or a leak. `recent` and `usual` compare the last week or two with the weeks before |
 | Days of oil left (`sensor.radiate_days_of_oil_left`) | Oil left divided by oil used per day. `use_rate` is `measured` when it comes from the tank. Until the tank has fallen far enough it comes from the boiler's burner hours, and `use_rate` is `learned` or `nozzle` |
 | Days of oil left, low and high (estimate) (`sensor.radiate_days_of_oil_left_low_estimate`, `sensor.radiate_days_of_oil_left_high_estimate`), 1.3 | The same at the highest and lowest use a day |
 | Burn rate (`sensor.radiate_burn_rate`), diagnostic | Litres per hour the burner burns, learned from the tank. Unknown until Radiate has at least 21 days of readings and enough of a fall. `ratio` compares it with the nozzle rating |
 | Burn rate status (`sensor.radiate_burn_rate_status`), diagnostic | Waiting, learning, learned, or doesn't match the tank |
 | Last oil refill (`sensor.radiate_last_oil_refill`) | When Radiate last saw the level jump up, with the litres added |
 
-The Oil tank reading stale binary sensor (`binary_sensor.radiate_oil_tank_reading_stale`, problem class) turns on when Radiate has had no reading it could use for 6 hours. Oil left keeps its last value meanwhile.
+The Oil tank reading stale binary sensor (`binary_sensor.radiate_oil_tank_reading_stale`, problem class) turns on when Radiate has had no reading it could use for 6 hours, and is unknown until there is a level. Oil left keeps its last value meanwhile, and days of oil left count down.
 
-If the tank falls faster than the boiler burns, Radiate raises an alert. If you know another appliance uses the tank, name it in Radiate under **Settings** > **Oil tank**. If not, check for a leak.
+If the tank falls faster than the boiler burns, Radiate raises an alert. If you know another appliance uses the tank, name it in Radiate under **Settings** > **Oil tank**. If not, check for a leak. Radiate also alerts you when oil use rises above its usual level, whether or not you've named an appliance, and when there has been no reading for a day.
 
-Radiate never changes how the heating runs because of the tank level, and it doesn't apply the learned burn rate itself. If you agree with it, set `boiler.nozzle_lph` in Radiate to match.
+Radiate never changes how the heating runs because of the tank level, and it counts litres from `boiler.nozzle_lph`, not the learned burn rate. If you agree with the learned rate, set `boiler.nozzle_lph` in Radiate to match. It can come out high if another appliance on the tank also uses more oil in cold weather, so check it against the boiler's service sheet first.
 
 ### Check recorded oil use
 

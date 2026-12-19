@@ -30,12 +30,12 @@
   "reserve_litres": 0.0,
   "level_litres": 1033,
   "reading_litres": 1032,
-  "measured_at": "2026-12-19T08:31+00:00",
+  "measured_at": "2026-12-19T09:26+00:00",
   "age_s": 1800,
   "stale": false,
   "readings": 3,
   "noisy_readings": 1,
-  "measured_since": "2026-12-19T07:31+00:00",
+  "measured_since": "2026-12-19T08:26+00:00",
   "measured_use": {
    "status": "waiting",
    "litres_per_day": null,
@@ -43,12 +43,16 @@
    "high": null,
    "days": 0,
    "drop_litres": 0,
-   "resolution_litres": 22.0
+   "resolution_litres": 22.0,
+   "trend": null,
+   "usual_litres_per_day": null,
+   "carried": false,
+   "boiler_explains": null
   },
   "use_litres_per_day": 3.95,
   "use_days": 1,
   "use_rate": "nozzle",
-  "days_left": 261,
+  "days_left": 262,
   "days_left_low": null,
   "days_left_high": null,
   "shares": {
@@ -57,7 +61,11 @@
    "other_low": null,
    "other_high": null,
    "boiler_ratio": null,
-   "other_name": null
+   "other_name": null,
+   "boiler_days": 1,
+   "other_recent_litres_per_day": null,
+   "other_usual_litres_per_day": null,
+   "other_up": null
   },
   "mismatch": null,
   "burn_rate": {

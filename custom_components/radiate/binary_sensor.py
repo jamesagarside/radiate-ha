@@ -110,8 +110,11 @@ class OilTankStale(RadiateEntity, BinarySensorEntity):
         return super().available and self.coordinator.data.get("oil_tank") is not None
 
     @property
-    def is_on(self) -> bool:
-        return bool(self.coordinator.data["oil_tank"].get("stale"))
+    def is_on(self) -> bool | None:
+        tank = self.coordinator.data["oil_tank"]
+        if tank.get("level_litres") is None:
+            return None  # no level yet: it takes three readings
+        return bool(tank.get("stale"))
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:

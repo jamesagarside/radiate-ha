@@ -4,10 +4,12 @@ The entity is picked in the options flow (none by default): a `weather` entity, 
 `temperature` attribute is read, or a `sensor` with device class temperature, whose
 state is read. Either is converted to °C. The integration posts it to
 `POST /api/v1/outdoor` when it changes and every 15 minutes (the heartbeat). A change is
-sent with the entity's `last_reported`. The heartbeat is sent as measured now: a template
-sensor's `last_reported` only moves when its value does, so a steady temperature would
-otherwise go stale. An entity that stops must therefore become unavailable in Home
-Assistant. `unknown`, `unavailable` and non-numeric values are not sent.
+sent with the entity's `last_reported`. The heartbeat is sent as measured now while the
+entity has reported within `STEADY_FOR`: a template sensor's `last_reported` only moves
+when its value does, so a steady temperature would otherwise go stale. Later than that it
+is sent with `last_reported`, so a dead sensor that Home Assistant still shows goes stale
+in Radiate, which steers the heating by it. `unknown`, `unavailable` and non-numeric
+values are not sent.
 
 The server decides whether to use it (`house.outdoor_source`), how old is too old and
 what to assume without it; nothing here makes that decision.
@@ -38,6 +40,18 @@ from .api import RadiateError
 from .const import CONF_OUTDOOR, PRESENCE_HEARTBEAT_MIN
 
 _LOGGER = logging.getLogger(__name__)
+
+# How long an outdoor temperature can stay exactly the same and still be believed.
+STEADY_FOR = timedelta(hours=12)
+
+
+def measured_at(state: State, now: datetime | None, steady_for: timedelta) -> datetime:
+    """When to say a reading was measured: `now` on the heartbeat, while the entity has
+    reported within `steady_for`, otherwise when it last did."""
+    if now is not None and now - state.last_reported <= steady_for:
+        return now
+    return state.last_reported
+
 
 WEATHER_DOMAIN = "weather"
 SENSOR_DOMAIN = "sensor"
@@ -92,13 +106,13 @@ async def async_setup_outdoor(hass: HomeAssistant, entry) -> None:
 
     warned = False
 
-    async def report(state: State | None, measured_at: datetime | None = None) -> None:
+    async def report(state: State | None, now: datetime | None = None) -> None:
         nonlocal warned
         value = outdoor_temperature(state)
         if value is None:
             return
         try:
-            at = measured_at or state.last_reported
+            at = measured_at(state, now, STEADY_FOR)
             await data.client.report_outdoor(value, at.isoformat(), entity_id)
         except RadiateError as err:
             # Warn once: the heartbeat tries again in 15 minutes.
