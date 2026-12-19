@@ -24,7 +24,7 @@ from custom_components.radiate.sensor import RadiateDailySensor
 
 from .conftest import mock_server, setup_integration
 
-# Each daily sensor, and where the server reports it in `accounting.today`.
+# Each daily sensor, and where the server reports it in `accounting.today` or `oil.today`.
 DAILY = {
     "sensor.radiate_burner_hours_today": ("burner_hours",),
     "sensor.radiate_starts_today": ("starts",),
@@ -35,6 +35,15 @@ DAILY = {
     "sensor.radiate_hot_water_oil_used_today_estimate": ("burner", "store_litres"),
     "sensor.radiate_burner_starts_today_measured": ("burner", "starts"),
     "sensor.radiate_relay_unread_today": ("relay_unread_s",),
+    "sensor.radiate_range_cooker_cost_today_estimate": (
+        "oil",
+        "appliances",
+        "range_cooker",
+        "cost",
+    ),
+    "sensor.radiate_range_cooker_heat_today_estimate": ("oil", "appliances", "range_cooker", "kwh"),
+    "sensor.radiate_boiler_cost_today_estimate": ("oil", "boiler", "cost"),
+    "sensor.radiate_oil_cost_today_estimate": ("oil", "tank", "cost"),
 }
 OIL = "sensor.radiate_oil_used_today"
 MONDAY = date(2026, 12, 14)
@@ -56,13 +65,18 @@ class House:
         state = copy.deepcopy(self.template)
         for name, figures in (("today", (day, value)), ("yesterday", closed)):
             if figures is None:
-                state["accounting"][name] = None
+                state["accounting"][name] = state["oil"][name] = None
                 continue
+            state["oil"][name]["day"] = figures[0].toordinal()
             part = state["accounting"][name]
             part["day"] = figures[0].toordinal()
             part["burner"]["metered"] = True
             for path in DAILY.values():
-                target = part if len(path) == 1 else part[path[0]]
+                target = part
+                if path[0] == "oil":
+                    target, path = state["oil"][name], path[1:]
+                for key in path[:-1]:
+                    target = target[key]
                 target[path[-1]] = figures[1] * (60 if path[-1] == "relay_unread_s" else 1)
         return state
 
@@ -297,3 +311,123 @@ async def test_an_upgrade_across_midnight(server):
     server.hass.states.async_remove(OIL)
     await server.reads(TUESDAY, "00:30", 0.4, closed=(MONDAY, 5.5))
     await server.check(5.5 - 1.0 + 0.4, only=[OIL])
+
+
+MONTH = "sensor.radiate_oil_cost_this_month_estimate"
+LAST = date(2026, 12, 31)
+FIRST = date(2027, 1, 1)
+
+
+class Month:
+    """Plays a month's cost, with the closed month before it once there is one."""
+
+    def __init__(self, server) -> None:
+        self.server, self.oil = server, server.template["oil"]
+
+    async def reads(
+        self, day: date, clock: str, cost: float, closed: float | None = None, **month
+    ) -> None:
+        for period in ("today", "yesterday"):
+            self.oil[period]["day"] = day.toordinal()
+        self.oil["month"].update({"from": day.replace(day=1).isoformat(), **month})
+        self.oil["month"]["tank"]["cost"] = cost
+        self.oil["last_month"] = None
+        if closed is not None:
+            before = (day.replace(day=1) - timedelta(days=1)).replace(day=1)
+            last = copy.deepcopy({**self.oil["month"], "from": before.isoformat()})
+            last["tank"]["cost"] = closed
+            self.oil["last_month"] = last
+        await self.server.reads(day, clock, 1.0)
+
+    async def sum(self) -> float:
+        await self.server.compile()
+        rows = await get_instance(self.server.hass).async_add_executor_job(
+            statistics_during_period,
+            self.server.hass,
+            self.server.start - timedelta(hours=1),
+            None,
+            {MONTH},
+            "5minute",
+            None,
+            {"sum"},
+        )
+        return rows[MONTH][-1]["sum"]
+
+
+async def test_the_month_starts_again_on_the_1st(server):
+    """A month's cost can go down a little. What the server added at the last close counts,
+    once, over a restart too."""
+    month = Month(server)
+    await month.reads(LAST, "22:00", 250.0)
+    await month.reads(LAST, "22:30", 249.5)
+    await month.reads(LAST, "23:59", 251.0)
+    await month.reads(FIRST, "00:00", 0.1, closed=254.4)
+    await server.home_assistant_stops(FIRST, "00:10")
+    await month.reads(FIRST, "01:00", 0.6, closed=254.4)
+    state = server.hass.states.get(MONTH)
+    assert state.attributes["last_reset"] == "2027-01-01T00:00:00+00:00"
+    assert await month.sum() == pytest.approx(254.4 - 250.0 + 0.6)
+
+
+@pytest.mark.parametrize("home_assistant_too", [False, True])
+async def test_a_month_that_ends_in_an_outage(server, home_assistant_too):
+    month = Month(server)
+    await month.reads(LAST, "22:00", 250.0)
+    await server.server_down(LAST, "22:30")
+    if home_assistant_too:
+        await server.home_assistant_stops(LAST, "22:40")
+    await month.reads(date(2027, 1, 3), "09:00", 12.0, closed=255.0)
+    await month.reads(date(2027, 1, 3), "10:00", 12.5, closed=255.0)
+    assert await month.sum() == pytest.approx(255.0 - 250.0 + 12.5)
+
+
+async def test_a_gain_just_before_an_outage_at_the_end_of_the_month(server):
+    """The gain and the outage fall in the same five minutes, which statistics leave out.
+    The closing total has it."""
+    month = Month(server)
+    await month.reads(LAST, "23:00", 250.0)
+    await month.reads(LAST, "23:56", 250.7)
+    await server.server_down(LAST, "23:58")
+    await month.reads(FIRST, "00:20", 0.4, closed=251.0)
+    await month.reads(FIRST, "01:00", 0.5, closed=251.0)
+    assert await month.sum() == pytest.approx(251.0 - 250.0 + 0.5)
+
+
+async def test_a_gain_just_before_an_outage_during_the_month(server):
+    month = Month(server)
+    await month.reads(MONDAY, "09:00", 100.0)
+    await month.reads(MONDAY, "09:56", 100.7)
+    await server.server_down(MONDAY, "09:58")
+    await month.reads(MONDAY, "10:20", 100.9)
+    assert await month.sum() == pytest.approx(0.9)
+
+
+async def test_a_server_without_the_last_month_loses_only_the_end(server):
+    month = Month(server)
+    await month.reads(LAST, "22:00", 250.0)
+    await month.reads(LAST, "23:59", 251.0)
+    await month.reads(FIRST, "00:00", 0.1)
+    await month.reads(FIRST, "01:00", 0.6)
+    assert await month.sum() == pytest.approx(251.0 - 250.0 + 0.6)
+
+
+async def test_totals_in_another_currency_are_not_mixed(server):
+    """The closed day and month were in pounds, and the price is now in euros."""
+    month = Month(server)
+    await month.reads(LAST, "23:00", 250.0)
+    server.template["oil"]["price"]["currency"] = "EUR"
+    seen = []
+    server.hass.bus.async_listen("state_changed", lambda e: seen.append(e.data))
+    await month.reads(FIRST, "00:00", 0.1, closed=254.4, currency="GBP")
+    costs = [e["new_state"] for e in seen if e["entity_id"] == MONTH]
+    assert [s.state for s in costs] == ["0.1"]
+    assert costs[0].attributes["unit_of_measurement"] == "EUR"
+
+
+async def test_a_months_cost_starts_again_when_the_currency_changes(server):
+    month = Month(server)
+    await month.reads(MONDAY, "09:00", 100.0)
+    await month.reads(MONDAY, "10:00", 3.0, cost_from="2026-12-14")
+    state = server.hass.states.get(MONTH)
+    assert state.attributes["last_reset"] == "2026-12-14T00:00:00+00:00"
+    assert await month.sum() == pytest.approx(3.0)
