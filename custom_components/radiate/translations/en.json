@@ -13,6 +13,14 @@
           "token": "Leave empty if the server has no token set"
         }
       },
+      "reauth_confirm": {
+        "title": "Enter a new access token",
+        "description": "Radiate at {url} rejected the access token. Enter the one it uses now.",
+        "data": { "token": "Access token" },
+        "data_description": {
+          "token": "The token set in Radiate as RADIATE_TOKEN, or as API token in the Radiate app's options."
+        }
+      },
       "hassio_confirm": {
         "title": "Radiate app found",
         "description": "Add the Radiate app running on this Home Assistant?"
@@ -24,6 +32,8 @@
     },
     "abort": {
       "already_configured": "This Radiate house is already set up.",
+      "reauth_successful": "Radiate accepted the new access token.",
+      "wrong_house": "This address now belongs to a different Radiate house. Add it as a new one.",
       "cannot_connect": "Could not reach the Radiate app."
     }
   },
@@ -57,6 +67,9 @@
   "entity": {
     "binary_sensor": {
       "boiler_firing": { "name": "Boiler firing" },
+      "heating_burner": { "name": "Heating burner" },
+      "store_burner": { "name": "Hot-water burner" },
+      "metering_problem": { "name": "Burner metering problem" },
       "store": { "name": "Hot-water store" },
       "store_boost": { "name": "Hot-water boost" },
       "oil_tank_stale": { "name": "Oil tank reading stale" },
@@ -121,6 +134,8 @@
       "store_burner_hours_today": { "name": "Hot-water burner hours today (measured)" },
       "store_oil_today": { "name": "Hot-water oil used today (estimate)" },
       "total_oil_today": { "name": "Total oil used today (estimate)" },
+      "burner_starts_today": { "name": "Burner starts today (measured)" },
+      "relay_unread_today": { "name": "Relay unread today" },
       "heat_today": { "name": "Heat delivered today" },
       "oil_left": { "name": "Oil left" },
       "oil_days_left": { "name": "Days of oil left" },
@@ -148,6 +163,9 @@
     }
   },
   "exceptions": {
+    "not_connected": {
+      "message": "Home Assistant isn't connected to a Radiate server. Check that the Radiate integration is set up and the server is running."
+    },
     "duration_needed": {
       "message": "Give a duration in minutes when the override ends after a duration."
     },
@@ -168,28 +186,6 @@
     }
   },
   "services": {
-    "recalculate_oil_statistics": {
-      "name": "Recalculate oil statistics",
-      "description": "Show what multiplying recorded litres and cost by a factor would do to their totals. It changes nothing. The factor is the burn rate Radiate learned from the tank level divided by the nozzle rating, unless you give one.",
-      "fields": {
-        "entity_id": {
-          "name": "Entities",
-          "description": "The litres and cost entities to work out. Only totals are included."
-        },
-        "factor": {
-          "name": "Factor",
-          "description": "Multiply by this instead of the learned rate divided by the nozzle rating, between 0.2 and 5."
-        },
-        "start": {
-          "name": "Start",
-          "description": "Work it out from this time on and leave earlier hours as they are. Leave empty for all of history."
-        },
-        "apply": {
-          "name": "Apply",
-          "description": "Not supported. Turning it on returns an error that says why."
-        }
-      }
-    },
     "boost_store": {
       "name": "Boost hot water",
       "description": "Turn the hot-water store on for a while, outside its schedule.",

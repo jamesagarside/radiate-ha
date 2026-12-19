@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from typing import Any
 
 import voluptuous as vol
 from homeassistant.config_entries import ConfigEntry, ConfigFlow, ConfigFlowResult
 from homeassistant.core import callback
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from homeassistant.helpers.selector import TextSelector, TextSelectorConfig, TextSelectorType
 from homeassistant.helpers.service_info.hassio import HassioServiceInfo
 
 from .api import RadiateAuthError, RadiateClient, RadiateConnectionError
@@ -55,6 +57,36 @@ class RadiateConfigFlow(ConfigFlow, domain=DOMAIN):
             }
         )
         return self.async_show_form(step_id="user", data_schema=schema, errors=errors)
+
+    async def async_step_reauth(self, entry_data: Mapping[str, Any]) -> ConfigFlowResult:
+        """The server rejected the token."""
+        return await self.async_step_reauth_confirm()
+
+    async def async_step_reauth_confirm(
+        self, user_input: dict[str, Any] | None = None
+    ) -> ConfigFlowResult:
+        entry = self._get_reauth_entry()
+        errors: dict[str, str] = {}
+        if user_input is not None:
+            token = user_input[CONF_TOKEN]
+            try:
+                house = await self._validate(entry.data[CONF_URL], token)
+            except RadiateAuthError:
+                errors["base"] = "invalid_auth"
+            except RadiateConnectionError:
+                errors["base"] = "cannot_connect"
+            else:
+                await self.async_set_unique_id(house["id"])
+                self._abort_if_unique_id_mismatch(reason="wrong_house")
+                return self.async_update_reload_and_abort(entry, data_updates={CONF_TOKEN: token})
+
+        password = TextSelector(TextSelectorConfig(type=TextSelectorType.PASSWORD))
+        return self.async_show_form(
+            step_id="reauth_confirm",
+            data_schema=vol.Schema({vol.Required(CONF_TOKEN): password}),
+            description_placeholders={"url": entry.data[CONF_URL]},
+            errors=errors,
+        )
 
     async def async_step_hassio(self, discovery_info: HassioServiceInfo) -> ConfigFlowResult:
         """Discovered from the Radiate Home Assistant App via the Supervisor."""

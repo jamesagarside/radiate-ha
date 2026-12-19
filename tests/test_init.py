@@ -1,6 +1,9 @@
+import pytest
 from homeassistant.config_entries import ConfigEntryState
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers import entity_registry as er
+from homeassistant.setup import async_setup_component
 from pytest_homeassistant.common import MockConfigEntry
 
 from custom_components.radiate.const import CONF_URL, DOMAIN
@@ -54,3 +57,39 @@ async def test_unreachable_server_retries(hass: HomeAssistant, aioclient_mock, h
     entry.add_to_hass(hass)
     await hass.config_entries.async_setup(entry.entry_id)
     assert entry.state is ConfigEntryState.SETUP_RETRY
+
+
+async def test_services_exist_before_a_server_is_set_up(hass: HomeAssistant):
+    """So an automation that uses one is valid while the server is down."""
+    assert await async_setup_component(hass, DOMAIN, {})
+    assert set(hass.services.async_services()[DOMAIN]) == {
+        "boost_store",
+        "set_mode",
+        "set_override",
+        "clear_override",
+        "set_away",
+        "clear_away",
+    }
+    for service, data in (
+        ("boost_store", {"minutes": 30}),
+        ("set_mode", {"mode": "frost"}),
+        ("set_away", {"person": "someone", "until": "2026-12-20 10:00"}),
+        ("clear_away", {"person": "someone"}),
+        ("set_override", {"entity_id": "climate.bedroom_1", "temperature": 20}),
+        ("clear_override", {"entity_id": "climate.bedroom_1"}),
+    ):
+        with pytest.raises(ServiceValidationError) as err:
+            await hass.services.async_call(DOMAIN, service, data, blocking=True)
+        assert err.value.translation_key == "not_connected", service
+
+
+async def test_services_after_the_entry_is_unloaded(hass: HomeAssistant, radiate_api, house):
+    entry = await setup_integration(hass, house)
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(DOMAIN, "set_mode", {"mode": "auto"}, blocking=True)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "clear_override", {"entity_id": "climate.bedroom_1"}, blocking=True
+        )
+    assert not posts(radiate_api)

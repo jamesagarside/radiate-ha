@@ -20,3 +20,10 @@ PRESENCE_HEARTBEAT_MIN = 15
 # address, its auth.public_url. That address is also the ticket's audience.
 CONF_PANEL = "panel"
 CONF_PUBLIC_URL = "public_url"
+# Setpoint overrides, as the server's API takes them.
+SETPOINT_MIN_C = 5.0
+SETPOINT_MAX_C = 28.0
+OVERRIDE_UNTIL = ("next_change", "duration", "cleared")
+OVERRIDE_MAX_MIN = 7 * 24 * 60
+ATTR_UNTIL = "until"
+ATTR_DURATION_MIN = "duration_min"
