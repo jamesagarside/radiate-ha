@@ -30,12 +30,13 @@
   "reserve_litres": 0.0,
   "level_litres": 1033,
   "reading_litres": 1032,
-  "measured_at": "2026-12-19T09:28+00:00",
+  "measured_at": "2026-12-19T10:19+00:00",
   "age_s": 1800,
   "stale": false,
+  "stuck": false,
   "readings": 3,
   "noisy_readings": 1,
-  "measured_since": "2026-12-19T08:28+00:00",
+  "measured_since": "2026-12-19T09:19+00:00",
   "measured_use": {
    "status": "waiting",
    "litres_per_day": null,
@@ -47,6 +48,7 @@
    "trend": null,
    "usual_litres_per_day": null,
    "carried": false,
+   "step_pending": false,
    "boiler_explains": null
   },
   "use_litres_per_day": 3.95,
