@@ -1,7 +1,8 @@
 """Diagnostics: the entry's settings and what the server last reported.
 
 People attach these to public issues, so the token, addresses and everything about the
-household's people are redacted. An empty token stays empty, which says none is set.
+household's people are redacted, and so are the writes a dry run holds back, whose MQTT
+topics carry device names. The README lists what is left. An empty token stays empty, which says none is set.
 """
 
 from __future__ import annotations
@@ -14,7 +15,15 @@ from homeassistant.core import HomeAssistant
 from . import RadiateConfigEntry
 from .const import CONF_PEOPLE, CONF_PUBLIC_URL, CONF_TOKEN, CONF_URL
 
-TO_REDACT = {CONF_TOKEN, CONF_URL, CONF_PUBLIC_URL, CONF_PEOPLE, "household", "host"}
+TO_REDACT = {
+    CONF_TOKEN,
+    CONF_URL,
+    CONF_PUBLIC_URL,
+    CONF_PEOPLE,
+    "household",
+    "host",
+    "recent_intended",
+}
 
 
 async def async_get_config_entry_diagnostics(

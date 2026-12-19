@@ -75,6 +75,8 @@ async def test_services_exist_before_a_server_is_set_up(hass: HomeAssistant):
         ("set_mode", {"mode": "frost"}),
         ("set_away", {"person": "someone", "until": "2026-12-20 10:00"}),
         ("clear_away", {"person": "someone"}),
+        ("set_override", {"entity_id": "climate.bedroom_1", "temperature": 20}),
+        ("clear_override", {"entity_id": "climate.bedroom_1"}),
     ):
         with pytest.raises(ServiceValidationError) as err:
             await hass.services.async_call(DOMAIN, service, data, blocking=True)
@@ -86,4 +88,8 @@ async def test_services_after_the_entry_is_unloaded(hass: HomeAssistant, radiate
     assert await hass.config_entries.async_unload(entry.entry_id)
     with pytest.raises(ServiceValidationError):
         await hass.services.async_call(DOMAIN, "set_mode", {"mode": "auto"}, blocking=True)
+    with pytest.raises(ServiceValidationError):
+        await hass.services.async_call(
+            DOMAIN, "clear_override", {"entity_id": "climate.bedroom_1"}, blocking=True
+        )
     assert not posts(radiate_api)
