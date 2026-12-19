@@ -31,7 +31,7 @@ The integration polls the server every 30 seconds. The oil and heat sensors only
 
 For each room Radiate controls:
 
-- A climate entity. Setting its target temperature (5 to 28 °C in 0.5 °C steps) creates a setpoint override that ends at the room's next scheduled change and survives a server restart. Its attributes show the opening limit, learning state, latest reason, and the override's setpoint (`override_setpoint`), how it ends (`override_until`) and minutes left (`override_expires_in_min`).
+- A climate entity. Its action is `heating` only while the room takes heat the boiler is delivering, and `idle` while the room waits for a burn (the `calling` attribute says it wants heat). Its mode is the house's heating mode: `auto`, or `off` in the Frost and Off modes. The **Heating mode** select changes it. Setting its target temperature (5 to 28 °C in 0.5 °C steps) creates a setpoint override that ends at the room's next scheduled change and survives a server restart. Its attributes show the opening limit, learning state, latest reason, and the override's setpoint (`override_setpoint`), how it ends (`override_until`) and minutes left (`override_expires_in_min`).
 - Sensors: temperature, opening limit, heating gain, loss rate, arrival lag, model confidence and learning state.
 - A Stuck valve binary sensor (problem class). It turns on when the room stays cold through burns that warm other rooms, or warms while its valve should be shut. Either way, the valve needs checking.
 
