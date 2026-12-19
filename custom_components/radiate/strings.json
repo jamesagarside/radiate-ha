@@ -70,7 +70,10 @@
       }
     },
     "climate": {
-      "room": { "name": "Heating" }
+      "room": {
+        "name": "Heating",
+        "state_attributes": { "calling": { "name": "Wants heat" } }
+      }
     },
     "select": {
       "demand_mode": {

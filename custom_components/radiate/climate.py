@@ -29,6 +29,26 @@ OVERRIDE_UNTIL = ("next_change", "duration", "cleared")
 OVERRIDE_MAX_MIN = 7 * 24 * 60
 ATTR_UNTIL = "until"
 ATTR_DURATION_MIN = "duration_min"
+# Radiate's heating mode as Home Assistant's. In `frost`, rooms follow no schedule and only
+# frost protection heats them, which is what "off" means on most thermostats.
+HVAC_MODES = {"auto": HVACMode.AUTO, "frost": HVACMode.OFF, "off": HVACMode.OFF}
+
+
+def heat_delivered(state: dict[str, Any]) -> bool:
+    """Is the boiler sending heat to the radiators now?
+
+    Its thermostat cycles the burner inside a burn while hot water keeps flowing, so a burner
+    that is off for a moment doesn't count against it. Store recovery does: the boiler heats
+    the hot-water store first, though only a metered store shows it. So does a burn Radiate
+    has found no heat in. `boiler.relay` is Radiate's own command, so it proves nothing;
+    `relay_read` is False when no relay could be read (no Shelly, or out of reach).
+    """
+    boiler = state.get("boiler") or {}
+    if boiler.get("state") != "firing" or boiler.get("relay_read") is False:
+        return False
+    if (state.get("store") or {}).get("burner"):
+        return False
+    return not any(a.get("code") == "boiler.no_heat" for a in state.get("alert_details") or [])
 
 
 async def async_setup_entry(
@@ -63,8 +83,6 @@ class RadiateClimate(RadiateEntity, ClimateEntity):
     _attr_name = None
     _attr_translation_key = "room"
     _attr_native_temperature_unit = UnitOfTemperature.CELSIUS
-    _attr_hvac_modes = [HVACMode.AUTO]
-    _attr_hvac_mode = HVACMode.AUTO
     _attr_supported_features = ClimateEntityFeature.TARGET_TEMPERATURE
     _attr_min_temp = SETPOINT_MIN_C
     _attr_max_temp = SETPOINT_MAX_C
@@ -82,11 +100,25 @@ class RadiateClimate(RadiateEntity, ClimateEntity):
         return self.room.get("target")
 
     @property
+    def hvac_mode(self) -> HVACMode | None:
+        """The house's heating mode; None for one this integration doesn't know."""
+        return HVAC_MODES.get(self.coordinator.data.get("mode", "auto"))
+
+    @property
+    def hvac_modes(self) -> list[HVACMode]:
+        """Only the current mode: it belongs to the house, so a room offers no other. The
+        "Heating mode" select changes it."""
+        return [self.hvac_mode or HVACMode.AUTO]
+
+    @property
     def hvac_action(self) -> HVACAction:
+        """Heating only while this room takes heat the boiler is delivering. A room that
+        waits for a burn, or whose valves are still opening, is idle."""
         r = self.room
-        if r.get("calling") or r.get("preheating") or r.get("topup"):
+        takes_heat = (r.get("calling") or r.get("topup")) and not r.get("fire")
+        if takes_heat and heat_delivered(self.coordinator.data):
             return HVACAction.HEATING
-        return HVACAction.IDLE
+        return HVACAction.OFF if self.hvac_mode == HVACMode.OFF else HVACAction.IDLE
 
     @property
     def extra_state_attributes(self) -> dict[str, Any]:
@@ -94,6 +126,7 @@ class RadiateClimate(RadiateEntity, ClimateEntity):
         override = r.get("override") or {}
         return {
             "opening_limit": r.get("opening"),
+            "calling": r.get("calling"),
             "preheating": r.get("preheating"),
             "fire": r.get("fire"),
             "learning": r.get("learning") or "active",
@@ -104,7 +137,7 @@ class RadiateClimate(RadiateEntity, ClimateEntity):
         }
 
     async def async_set_hvac_mode(self, hvac_mode: HVACMode) -> None:
-        return None  # Radiate rooms are always schedule-driven; house mode is a service
+        return None  # only the current mode is offered, so there is nothing to change
 
     async def _post_setpoint(self, setpoint: float | None, **options: Any) -> None:
         try:
