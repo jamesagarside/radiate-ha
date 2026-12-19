@@ -25,6 +25,8 @@ HACS doesn't install the Radiate server. It only installs this integration.
 
 To update, update Radiate in HACS and restart Home Assistant.
 
+If the server starts rejecting the access token, for example because you changed it, Home Assistant asks for the new one under **Settings** > **Devices & services**.
+
 ## Entities
 
 The integration polls the server every 30 seconds. The oil and heat sensors only appear once the server has a nozzle rating for the boiler.
@@ -51,14 +53,26 @@ For the house:
 - Pooled demand (`sensor.radiate_pooled_demand`, unique ID `<house id>_house_pooled_demand`), a diagnostic sensor in minutes: how long the calling rooms need the radiators at full output between them.
 - Boiler state, boiler firing, starts in the last hour, predicted burn and outdoor temperature.
 - Short-cycle extra off time, in minutes. Radiate adds this to the minimum off time for 24 hours after it sees short-cycling. Attributes give the hours left and the effective minimum off.
-- Burner hours today and starts today, plus oil used today (litres) and heat delivered today (kWh) when the server has a nozzle rating. They reset at local midnight and cover heating only. Where Radiate can't meter the burner they count relay time, so litres and kWh are an upper bound.
+- Burner hours today and starts today (how often Radiate called for heat), plus oil used today (litres) and heat delivered today (kWh) when the server has a nozzle rating. They reset at local midnight and cover heating only. Where Radiate can't meter the burner they count relay time, so litres and kWh are an upper bound.
 - Hot-water burner hours today (measured) and Hot-water oil used today (estimate), where Radiate meters the burner. Total oil used today (estimate) adds heating and hot water. It needs Radiate 1.3 or later.
+- Heating burner and Hot-water burner (`binary_sensor.radiate_heating_burner`, `binary_sensor.radiate_hot_water_burner`), where Radiate meters the burner: on while the burner is lit for that circuit. Boiler firing stays on for the whole of Radiate's call for heat, while the boiler's own thermostat turns the burner off and on inside it.
+- Burner starts today (measured) (`sensor.radiate_burner_starts_today_measured`): how often the burner itself lit, for heating or hot water. Attributes split it by circuit, and give the starts in the last hour, the most in any hour, and how many were relights inside one call for heat. It needs Radiate 1.3 or later and burner metering.
+- Relay unread today (`sensor.radiate_relay_unread_today`), diagnostic, in minutes: how long Radiate ran but couldn't read the boiler relay or its power. Burner time in those minutes isn't counted. The `unseen_min` attribute is how long Radiate wasn't running, and `partial` is true when the day's totals miss too much to compare. It needs Radiate 1.3 or later.
+- Burner metering problem (`binary_sensor.radiate_burner_metering_problem`, problem class): on while Radiate has an alert about metering, with the alerts in the `messages` attribute. It needs Radiate 1.3 or later.
 - Balance score for yesterday, 0 to 100. It's higher when rooms reached their setpoints closer together.
 - Alerts: the number of current alerts, with each one's code, message and room in the `alerts` attribute.
 
 For each person in the server's household (the `household` section of the house file, or the household set up in Radiate's web UI):
 
 - An away binary sensor, for example `binary_sensor.radiate_early_riser_away`. It's on while Radiate counts the person as away, and Home Assistant shows it as Away or Home. Its attributes give the `person` entity linked to them (`person_entity`), the reason (`away_until` or `presence`), when they're due back (`away_until`), the presence Radiate last had (`presence`, `presence_since`) whether it has gone stale (`presence_stale`), and why Radiate counts a not home as home, if it does (`presence_why`).
+
+### Statistics for the daily sensors
+
+The sensors that count up through the day and reset at midnight have the state class `total`, with `last_reset` at midnight. The sum in Home Assistant's long-term statistics matches what Radiate counted, with these limits:
+
+- If Radiate restarts from a save that is a few minutes old, the hour can show a small negative change. The total is still right.
+- What was counted between Home Assistant's last reading and midnight is added just after midnight, or when the connection comes back after an outage.
+- An outage that spans more than one midnight loses the end of its first day, and any whole days before the last one. Radiate reports only its last finished day.
 
 ### Presence
 
@@ -113,12 +127,6 @@ If the tank falls faster than the boiler burns, Radiate raises an alert. If you 
 
 Radiate never changes how the heating runs because of the tank level, and it counts litres from `boiler.nozzle_lph`, not the learned burn rate. If you agree with the learned rate, set `boiler.nozzle_lph` in Radiate to match. It can come out high if another appliance on the tank also uses more oil in cold weather, so check it against the boiler's service sheet first.
 
-### Check recorded oil use
-
-`radiate.recalculate_oil_statistics` shows what the litres and cost Home Assistant has recorded would come to at the learned burn rate. It returns each entity's total before and after, and changes nothing. Pick the sensors under **Entities**; only totals are included. Set **Start** to leave earlier hours as they are, or **Factor** to use your own figure, 0.2 to 5.
-
-**Apply** isn't supported, and returns an error. One factor can't correct the record while another appliance might draw from the same tank. Home Assistant also keeps its own running sum, so importing corrected hours would leave a jump where new hours join them.
-
 ## Radiate panel
 
 The integration can add Radiate's web UI to Home Assistant's sidebar. With Home Assistant sign-in turned on in Radiate, everyone who opens the panel is signed in to Radiate as their Home Assistant user, with no Radiate password. Home Assistant admins become Radiate admins and everyone else household, unless Radiate's `auth.home_assistant` settings say otherwise. This needs Radiate 1.2 or later ([ADR-0009](https://github.com/jamesagarside/radiate/blob/main/docs/adr/0009-home-assistant-sign-in-ticket.md)).
@@ -150,7 +158,12 @@ Home Assistant's own websocket debug log (`homeassistant.components.websocket_ap
 - `radiate.clear_override`: returns the targeted rooms to their schedules.
 - `radiate.set_away`: `person` (a Radiate person ID, or their linked `person` entity) and `until` (a date and time). The person counts as away until then, and Radiate warms their rooms in time for their return.
 - `radiate.clear_away`: `person`. Counts them as home again.
-- `radiate.recalculate_oil_statistics`: `entity_id` (required), `factor` and `start`. It changes nothing. See [Check recorded oil use](#check-recorded-oil-use).
+
+The services are there as soon as the integration is set up. If Home Assistant isn't connected to the server, calling one returns an error.
+
+## Report a problem
+
+Go to **Settings** > **Devices & services** > **Radiate**, select **Download diagnostics** from the menu, and attach the file to your [issue](https://github.com/jamesagarside/radiate-ha/issues). It holds the integration's settings and what the server last reported. The access token, addresses and household are left out. Your room names and entity IDs are in it, so check it before you post it.
 
 ## Development
 
