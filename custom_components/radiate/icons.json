@@ -29,6 +29,20 @@
           "off": "mdi:power"
         }
       }
+    },
+    "sensor": {
+      "oil_per_day": {
+        "default": "mdi:oil"
+      },
+      "boiler_oil_per_day": {
+        "default": "mdi:water-boiler"
+      },
+      "other_oil_per_day": {
+        "default": "mdi:stove"
+      },
+      "oil_burn_rate_status": {
+        "default": "mdi:school"
+      }
     }
   },
   "services": {

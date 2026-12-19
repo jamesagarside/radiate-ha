@@ -138,7 +138,8 @@ class RadiateClient:
         """An oil tank level in litres; `None` drops the server's readings.
 
         `measured_at` is when it was measured (ISO 8601) and `source` the entity it came
-        from. The server ignores a reading it already has.
+        from. The server ignores a reading measured no later than its last one; the same
+        level measured later counts as a new reading.
         """
         body: dict[str, Any] = {"litres": litres}
         if measured_at is not None:

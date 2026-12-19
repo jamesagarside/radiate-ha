@@ -143,7 +143,7 @@ def _register_services(hass: HomeAssistant) -> None:
         recalculate,
         schema=vol.Schema(
             {
-                vol.Optional("entity_id"): cv.entity_ids,
+                vol.Required("entity_id"): cv.entity_ids,
                 vol.Optional("factor"): vol.All(
                     vol.Coerce(float), vol.Range(min=FACTOR_MIN, max=FACTOR_MAX)
                 ),

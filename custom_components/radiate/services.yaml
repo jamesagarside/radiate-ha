@@ -71,6 +71,7 @@ clear_away:
 recalculate_oil_statistics:
   fields:
     entity_id:
+      required: true
       example: sensor.radiate_oil_used_today
       selector:
         entity:

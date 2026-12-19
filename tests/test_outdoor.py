@@ -95,34 +95,45 @@ async def test_sensor_entity_in_fahrenheit(hass: HomeAssistant, radiate_api, hou
     assert body["temperature_c"] == 5.0 and body["source"] == GARDEN
 
 
-async def test_heartbeat_every_15_minutes_with_last_reported(
-    hass: HomeAssistant, radiate_api, house
-):
+async def test_heartbeat_every_15_minutes_is_measured_now(hass: HomeAssistant, radiate_api, house):
     garden(hass, "3.0")
     await setup_with(hass, house, {CONF_OUTDOOR: GARDEN})
     assert len(outdoor_posts(radiate_api)) == 1
     async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=14))
     await hass.async_block_till_done()
     assert len(outdoor_posts(radiate_api)) == 1
-    # The sensor reports the same value again: no state change, but last_reported moves.
-    garden(hass, "3.0")
-    await hass.async_block_till_done()
-    assert len(outdoor_posts(radiate_api)) == 1
-    async_fire_time_changed(hass, dt_util.utcnow() + timedelta(minutes=15, seconds=1))
+    # A template sensor whose value holds never reports again, so last_reported stays.
+    reported = hass.states.get(GARDEN).last_reported
+    started = dt_util.utcnow()
+    assert started > reported
+    beat = started + timedelta(minutes=15, seconds=1)
+    async_fire_time_changed(hass, beat)
     await hass.async_block_till_done()
     sent = outdoor_posts(radiate_api)
     assert len(sent) == 2
-    assert sent[1]["measured_at"] == hass.states.get(GARDEN).last_reported.isoformat()
-    assert sent[1]["measured_at"] != sent[0]["measured_at"]
+    assert hass.states.get(GARDEN).last_reported == reported
+    assert sent[0]["measured_at"] == reported.isoformat()
+    assert started <= dt_util.parse_datetime(sent[1]["measured_at"]) <= dt_util.utcnow()
+    # An entity that has stopped is unavailable, and the heartbeat says nothing.
+    garden(hass, "unavailable")
+    async_fire_time_changed(hass, beat + timedelta(minutes=15, seconds=1))
+    await hass.async_block_till_done()
+    assert len(outdoor_posts(radiate_api)) == 2
 
 
-def test_measured_at_is_last_reported():
-    from custom_components.radiate.outdoor import measured_at
-
-    state = State(GARDEN, "3.0")
-    reported = state.last_updated + timedelta(minutes=20)
-    state = State(GARDEN, "3.0", last_updated=state.last_updated, last_reported=reported)
-    assert measured_at(state) == reported != state.last_updated
+async def test_the_heartbeat_believes_a_steady_temperature_for_12_hours(
+    hass: HomeAssistant, radiate_api, house, freezer
+):
+    # A dead sensor that Home Assistant still shows: the server has to see it go stale.
+    garden(hass, "11.0")
+    reported = hass.states.get(GARDEN).last_reported
+    await setup_with(hass, house, {CONF_OUTDOOR: GARDEN})
+    for hours, believed in ((6, True), (11.5, True), (12.5, False), (48, False)):
+        freezer.move_to(reported + timedelta(hours=hours))
+        async_fire_time_changed(hass, dt_util.utcnow())
+        await hass.async_block_till_done()
+        measured = dt_util.parse_datetime(outdoor_posts(radiate_api)[-1]["measured_at"])
+        assert measured == (dt_util.utcnow() if believed else reported), hours
 
 
 async def test_cleared_option_forgets_a_reading_an_entity_posted(
