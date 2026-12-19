@@ -1,5 +1,5 @@
 """Options: map each Radiate person to a Home Assistant `person` entity, and pick an
-outdoor temperature entity and an oil tank level entity.
+outdoor temperature entity, an oil tank level entity and an oil price entity.
 
 People come from the server's household (`GET /api/v1/house`), which can also link
 them in Radiate's setup wizard (`ha_person`). A mapping here wins over that link; a
@@ -8,8 +8,9 @@ as it changes; see `presence.py`.
 
 The outdoor entity (none by default) is a `weather` entity or a temperature `sensor`.
 Its temperature is reported to the server; see `outdoor.py`. The oil tank entity (none
-by default) is a volume sensor in litres or another volume unit; see `oil_tank.py`. The
-form shows both even when the server has no people.
+by default) is a volume sensor in litres or another volume unit; see `oil_tank.py`. The oil
+price entity (none by default) is a number; see `oil_price.py`. The form shows them even when
+the server has no people.
 
 The panel (off by default) adds Radiate's web UI to the sidebar, framed at Radiate's
 public address (its `auth.public_url`), and signs each Home Assistant user in to Radiate
@@ -38,6 +39,7 @@ from homeassistant.helpers.selector import (
 
 from .api import RadiateAuthError, RadiateClient, RadiateConnectionError, RadiateError
 from .const import (
+    CONF_OIL_PRICE,
     CONF_OIL_TANK,
     CONF_OUTDOOR,
     CONF_PANEL,
@@ -65,6 +67,10 @@ OIL_TANK_SELECTOR = EntitySelector(
             EntityFilterSelectorConfig(domain="sensor", device_class=SensorDeviceClass.VOLUME),
         ]
     )
+)
+
+OIL_PRICE_SELECTOR = EntitySelector(
+    EntitySelectorConfig(domain=["input_number", "number", "sensor"])
 )
 
 _LOGGER = logging.getLogger(__name__)
@@ -110,6 +116,14 @@ class RadiateOptionsFlow(OptionsFlow):
         except RadiateError as err:
             _LOGGER.debug("Radiate: could not forget the oil tank level: %s", err)
 
+    async def _forget_oil_price(self) -> None:
+        """The price entity was cleared: the server goes back to its own price. If it can't be
+        told, it stops using the old one a day later."""
+        try:
+            await self._client().report_oil_price(None)
+        except RadiateError as err:
+            _LOGGER.warning("Radiate: could not clear the oil price: %s", err)
+
     async def async_step_init(self, user_input: dict[str, Any] | None = None) -> ConfigFlowResult:
         errors: dict[str, str] = {}
         if user_input is not None:
@@ -134,7 +148,7 @@ class RadiateOptionsFlow(OptionsFlow):
             **self.config_entry.options,
             CONF_PEOPLE: {k: v for k, v in chosen.items() if v},
         }
-        for key in (CONF_OUTDOOR, CONF_OIL_TANK):
+        for key in (CONF_OUTDOOR, CONF_OIL_TANK, CONF_OIL_PRICE):
             options.pop(key, None)
             if user_input.get(key):
                 options[key] = user_input[key]
@@ -144,6 +158,8 @@ class RadiateOptionsFlow(OptionsFlow):
                 options[key] = value
         if self.config_entry.options.get(CONF_OIL_TANK) and not options.get(CONF_OIL_TANK):
             await self._forget_oil_tank()
+        if self.config_entry.options.get(CONF_OIL_PRICE) and not options.get(CONF_OIL_PRICE):
+            await self._forget_oil_price()
         return self.async_create_entry(data=options)
 
     def _form(self, user_input: dict[str, Any] | None, errors: dict[str, str]) -> ConfigFlowResult:
@@ -159,6 +175,7 @@ class RadiateOptionsFlow(OptionsFlow):
         for key, field_selector in (
             (CONF_OUTDOOR, OUTDOOR_SELECTOR),
             (CONF_OIL_TANK, OIL_TANK_SELECTOR),
+            (CONF_OIL_PRICE, OIL_PRICE_SELECTOR),
             (CONF_PUBLIC_URL, TextSelector(TextSelectorConfig(type=TextSelectorType.URL))),
             (CONF_PANEL, BooleanSelector()),
         ):

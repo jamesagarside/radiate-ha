@@ -21,6 +21,7 @@ from .api import RadiateAuthError, RadiateClient, RadiateConnectionError
 from .const import CONF_TOKEN, CONF_URL, DOMAIN
 from .coordinator import RadiateCoordinator
 from .entity import house_device
+from .oil_price import async_setup_oil_price
 from .oil_tank import async_setup_oil_tank
 from .outdoor import async_setup_outdoor
 from .panel import async_setup_panel
@@ -79,6 +80,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: RadiateConfigEntry) -> b
     await async_setup_presence(hass, entry)
     await async_setup_outdoor(hass, entry)
     await async_setup_oil_tank(hass, entry)
+    await async_setup_oil_price(hass, entry)
     await async_setup_panel(hass, entry)
     entry.async_on_unload(entry.add_update_listener(_async_options_updated))
     return True

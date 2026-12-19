@@ -30,13 +30,13 @@
   "reserve_litres": 0.0,
   "level_litres": 1033,
   "reading_litres": 1032,
-  "measured_at": "2026-12-19T13:17+00:00",
+  "measured_at": "2026-12-19T14:22+00:00",
   "age_s": 1800,
   "stale": false,
   "stuck": false,
   "readings": 3,
   "noisy_readings": 1,
-  "measured_since": "2026-12-19T12:17+00:00",
+  "measured_since": "2026-12-19T13:22+00:00",
   "measured_use": {
    "status": "waiting",
    "litres_per_day": null,
@@ -49,25 +49,30 @@
    "usual_litres_per_day": null,
    "carried": false,
    "step_pending": false,
+   "step_direction": null,
    "boiler_explains": null
   },
-  "use_litres_per_day": 3.95,
+  "use_litres_per_day": 9.55,
   "use_days": 1,
-  "use_rate": "nozzle",
-  "days_left": 262,
-  "days_left_low": null,
-  "days_left_high": null,
+  "use_rate": "expected",
+  "days_left": 108,
+  "days_left_low": 87,
+  "days_left_high": 144,
+  "days_left_boiler_only": 262,
   "shares": {
    "boiler_litres_per_day": 3.95,
    "other_litres_per_day": null,
    "other_low": null,
    "other_high": null,
    "boiler_ratio": null,
-   "other_name": null,
+   "other_name": "Range cooker",
+   "other_on": true,
    "boiler_days": 1,
    "other_recent_litres_per_day": null,
    "other_usual_litres_per_day": null,
-   "other_up": null
+   "other_most_litres_per_day": null,
+   "other_up": null,
+   "other_rated_litres_per_day": 5.6
   },
   "mismatch": null,
   "burn_rate": {
@@ -87,6 +92,158 @@
   "drops": [],
   "last_drop": null,
   "fault": false
+ },
+ "oil": {
+  "price": {
+   "per_litre": 1.08,
+   "currency": "GBP",
+   "source": "home_assistant",
+   "at": "2026-12-19T14:52+00:00",
+   "stale": false,
+   "unlikely": false
+  },
+  "appliances": [
+   {
+    "id": "range_cooker",
+    "name": "Range cooker",
+    "kind": "range_cooker",
+    "room_id": "kitchen",
+    "on": true,
+    "switched_at": null,
+    "litres_per_day": 5.6,
+    "low": 4.2,
+    "high": 7.0,
+    "basis": "rated",
+    "usual_litres_per_day": null,
+    "rated_litres_per_day": 5.6,
+    "efficiency": 0.6
+   }
+  ],
+  "per_day": {
+   "boiler": {
+    "litres": 3.95,
+    "cost": 4.26,
+    "kwh": 34.8,
+    "heating": {
+     "litres": 3.47,
+     "cost": 3.74
+    },
+    "hot_water": {
+     "litres": 0.48,
+     "cost": 0.52
+    }
+   },
+   "appliances": {
+    "range_cooker": {
+     "litres": 5.6,
+     "cost": 6.05,
+     "kwh": 34.8
+    }
+   },
+   "unexplained": null,
+   "unsplit": null,
+   "tank": {
+    "litres": 9.55,
+    "cost": 10.31,
+    "kwh": 69.6
+   }
+  },
+  "today": {
+   "day": 739924,
+   "boiler": {
+    "litres": 1.22,
+    "cost": 1.32,
+    "kwh": 10.7,
+    "heating": {
+     "litres": 1.11,
+     "cost": 1.2
+    },
+    "hot_water": {
+     "litres": 0.11,
+     "cost": 0.12
+    }
+   },
+   "appliances": {
+    "range_cooker": {
+     "litres": 1.52,
+     "cost": 1.64,
+     "kwh": 9.4
+    }
+   },
+   "unexplained": null,
+   "unsplit": null,
+   "tank": {
+    "litres": 2.74,
+    "cost": 2.96,
+    "kwh": 20.1
+   }
+  },
+  "yesterday": {
+   "day": 739923,
+   "currency": "GBP",
+   "boiler": {
+    "litres": 3.95,
+    "cost": 4.27,
+    "kwh": 34.8,
+    "heating": {
+     "litres": 3.49,
+     "cost": 3.77
+    },
+    "hot_water": {
+     "litres": 0.46,
+     "cost": 0.5
+    }
+   },
+   "appliances": {
+    "range_cooker": {
+     "litres": 5.6,
+     "cost": 6.05,
+     "kwh": 34.8
+    }
+   },
+   "unexplained": null,
+   "unsplit": null,
+   "tank": {
+    "litres": 9.55,
+    "cost": 10.32,
+    "kwh": 69.6
+   }
+  },
+  "month": {
+   "from": "2026-11-01",
+   "days": 2,
+   "days_missing": 1,
+   "currency": "GBP",
+   "cost_from": null,
+   "boiler": {
+    "litres": 8.89,
+    "cost": 9.6,
+    "kwh": 78.2,
+    "heating": {
+     "litres": 7.84,
+     "cost": 8.47
+    },
+    "hot_water": {
+     "litres": 1.05,
+     "cost": 1.13
+    }
+   },
+   "appliances": {
+    "range_cooker": {
+     "litres": 12.72,
+     "cost": 13.74,
+     "kwh": 79.0
+    }
+   },
+   "unexplained": null,
+   "unsplit": null,
+   "tank": {
+    "litres": 21.61,
+    "cost": 23.34,
+    "kwh": 157.2
+   }
+  },
+  "last_month": null
  },
  "boiler": {
   "state": "firing",
