@@ -1,10 +1,9 @@
-"""One climate entity per controllable room, plus the override services."""
+"""One climate entity per controllable room. services.py has the override services."""
 
 from __future__ import annotations
 
 from typing import Any
 
-import voluptuous as vol
 from homeassistant.components.climate import (
     ClimateEntity,
     ClimateEntityFeature,
@@ -14,21 +13,13 @@ from homeassistant.components.climate import (
 from homeassistant.const import ATTR_TEMPERATURE, UnitOfTemperature
 from homeassistant.core import HomeAssistant
 from homeassistant.exceptions import HomeAssistantError, ServiceValidationError
-from homeassistant.helpers import config_validation as cv
-from homeassistant.helpers import entity_platform
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 
 from . import RadiateConfigEntry
 from .api import RadiateError
-from .const import DOMAIN
+from .const import DOMAIN, SETPOINT_MAX_C, SETPOINT_MIN_C
 from .entity import RadiateEntity
 
-SETPOINT_MIN_C = 5.0
-SETPOINT_MAX_C = 28.0
-OVERRIDE_UNTIL = ("next_change", "duration", "cleared")
-OVERRIDE_MAX_MIN = 7 * 24 * 60
-ATTR_UNTIL = "until"
-ATTR_DURATION_MIN = "duration_min"
 # Radiate's heating mode as Home Assistant's. In `frost`, rooms follow no schedule and only
 # frost protection heats them, which is what "off" means on most thermostats.
 HVAC_MODES = {"auto": HVACMode.AUTO, "frost": HVACMode.OFF, "off": HVACMode.OFF}
@@ -62,21 +53,6 @@ async def async_setup_entry(
         for room in coordinator.house["rooms"]
         if room["controllable"]
     )
-    platform = entity_platform.async_get_current_platform()
-    platform.async_register_entity_service(
-        "set_override",
-        {
-            vol.Required(ATTR_TEMPERATURE): vol.All(
-                vol.Coerce(float), vol.Range(min=SETPOINT_MIN_C, max=SETPOINT_MAX_C)
-            ),
-            vol.Optional(ATTR_UNTIL): vol.In(OVERRIDE_UNTIL),
-            vol.Optional(ATTR_DURATION_MIN): vol.All(
-                cv.positive_int, vol.Range(min=1, max=OVERRIDE_MAX_MIN)
-            ),
-        },
-        "async_set_override",
-    )
-    platform.async_register_entity_service("clear_override", None, "async_clear_override")
 
 
 class RadiateClimate(RadiateEntity, ClimateEntity):

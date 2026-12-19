@@ -223,9 +223,8 @@ def _resolve(entry, person: str) -> str | None:
 
 
 def async_register_away_services(hass: HomeAssistant, entries) -> None:
-    """`radiate.set_away` and `radiate.clear_away`. `entries()` lists loaded entries."""
-    if hass.services.has_service(DOMAIN, "set_away"):
-        return
+    """`radiate.set_away` and `radiate.clear_away`. `entries()` lists the loaded
+    entries, and raises without any."""
 
     async def call(person: str, until: str | None) -> None:
         targets = [(e, pid) for e in entries() if (pid := _resolve(e, person)) is not None]
